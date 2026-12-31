@@ -1,6 +1,6 @@
 /* Service worker : réseau d'abord pour l'application (jamais de vieille version quand on est en ligne),
    cache d'abord pour les bibliothèques et polices, qui portent un numéro de version. */
-const CACHE = 'flechettes-v1';
+const CACHE = 'flechettes-v2';
 const LOCAL = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 const LIBS = [
   'https://unpkg.com/react@18.3.1/umd/react.production.min.js',

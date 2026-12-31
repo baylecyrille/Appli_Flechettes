@@ -95,6 +95,8 @@ fieldset{border:0;padding:0;margin:0 0 18px}legend{padding:0;margin-bottom:8px;c
 .grand .ligne{position:absolute;z-index:3;left:8px;right:8px;bottom:calc(62px + env(safe-area-inset-bottom));text-align:center;color:#fff;text-shadow:0 1px 3px #000}.grand .acts{position:absolute;z-index:3;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom))}.grand .acts button{background:#121111d9}
 @media(orientation:landscape){.jeu.grand{--col:clamp(230px,29vw,340px)}.grand .tab{right:auto;width:var(--col)}.grand .actif{grid-template-columns:minmax(0,1fr)}.grand .gros{grid-row:auto}.grand .autres{display:block}.grand .cri{margin-left:0}.grand .vuec{left:calc(var(--col) + 6px)}.grand .pan,.grand .ligne,.grand .acts{right:auto;left:6px;width:calc(var(--col) - 6px)}.grand .pan{bottom:calc(140px + env(safe-area-inset-bottom))}.grand .ligne{bottom:calc(112px + env(safe-area-inset-bottom));white-space:normal}.grand .acts button{flex:1 0 40%}}
 @media(orientation:landscape) and (max-height:480px){.grand .vuec{right:104px}.grand .acts{left:auto;right:6px;top:6px;bottom:6px;width:94px;flex-direction:column}.grand .acts button{flex:1}.grand .pan{left:var(--col);width:auto;right:104px;bottom:6px}.grand .ligne{display:none}.grand .gros{font-size:54px}.grand .hint{min-height:0}}
+.regles{display:flex;flex-direction:column;max-height:100%;padding:0!important;overflow:hidden;background:var(--pan)!important}.rt{display:flex;gap:8px;padding:12px;background:var(--rou)}.rt select{flex:1}.fin .rt button.pr{flex:none}.rc{overflow:auto;padding:18px 20px}.fin .rc p{margin:0 0 12px}.rc .but{font-size:20px;font-weight:600;line-height:1.35}.rc ul{padding-left:20px;margin:0 0 14px}.rc li{margin-bottom:8px}.fin .rc h2{font-size:34px}
+.jeu header .hr{background:none;color:#fff;font:inherit;min-height:0;padding:0 4px}.hr u{font:600 13px/1 Barlow,sans-serif;margin-left:8px;text-underline-offset:3px;white-space:nowrap}.rb{margin-bottom:18px}.tr{margin-bottom:20px}
 </style></head><body>
 <div id="app"><p class="charge">Préparation de la cible…</p></div>
 <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js" crossorigin></script>
@@ -497,13 +499,14 @@ const evs = c => c.ev ? c.ev.split(' ') : [];
 /* ---------- reconnaissance des scores dits en français ---------- */
 /* Phrases reconnues comme commandes (texte sans accents, entouré d'espaces) */
 const PHRASES = [
+  [/ (les |affiche les |montre les )?(regles|regle du jeu|comment on joue)( du jeu)?(?= )/g, 'regles'],
   [/ (annonces? |parle |parler )?en anglais(?= )/g, 'anglais'], [/ (annonces? |parle |parler )?en francais(?= )/g, 'francais'],
   [/ (annule|annuler|efface|effacer) (toute )?(la |ma |cette )?(volee|tour)(?= )/g, 'volee'],
   [/ joueur precedent(?= )/g, 'u'], [/ joueur suivant(?= )/g, 'n'],
   [/ (arrete|arreter|coupe|couper|stop|ferme) (le |les )?micro(?= )/g, 'micro'],
   [/ (coupe|couper|arrete|arreter|stop) (les )?annonces(?= )| (silence|muet|tais toi)(?= )/g, 'muet'],
   [/ (remets|remettre|active|activer|reprends) (les )?annonces(?= )/g, 'parle'],
-  [/ plein ecran(?= )/g, 'grand'], [/ (reduire|reduis|quitter le plein ecran|petit ecran)(?= )/g, 'petit'],
+  [/ (en |mets en )?pause(?= )/g, 'pause'], [/ (reprends|reprendre|reprise)(?= )/g, 'reprise'], [/ plein ecran(?= )/g, 'grand'], [/ (reduire|reduis|quitter le plein ecran|petit ecran)(?= )/g, 'petit'],
   [/ (la )?cible (est )?(vide|libre)(?= )/g, 'vide'],
   [/ (refaire|refais|recommence|recommencer) (le )?(reglage|cadrage)(?= )/g, 'regler'],
   [/ (ouvre |ouvrir |active |activer |mets )(la )?camera(?= )/g, 'cam'], [/ (montre|affiche|ouvre|ouvrir) (la )?cible(?= )/g, 'cible'], [/ (montre|affiche|ouvre|ouvrir) (le )?clavier(?= )/g, 'clavier'],
@@ -573,6 +576,85 @@ function parseSpeech(txt, allowTotal) {
 }
 const IMPOSSIBLE = [163,166,169,172,173,175,176,178,179];
 
+/* Règles affichées dans l'aide : b = but, d = déroulement, a = astuce */
+const REGLES = {
+  bases: {n:'Les bases', b:'Chacun lance trois fléchettes, puis les retire : c’est une volée.', d:[
+    'Grande zone : la valeur du numéro. Anneau extérieur : double. Anneau du milieu : triple.',
+    'Centre : 25 points pour l’anneau, 50 pour le cœur. Les 50 points comptent comme un double.',
+    'Le maximum d’une volée est 180, avec trois triples 20.',
+    'Une fléchette hors zone, rebondie ou tombée vaut 0 et n’est pas relancée.',
+    'Distance de lancer : 2,37 m avec des pointes acier, 2,44 m sur cible électronique, mesurés depuis la face de la cible. Centre de la cible à 1,73 m du sol.'],
+    a:'Pour savoir qui commence, chacun lance une fléchette vers la bulle : le plus proche commence.'},
+  x01: {b:'Partir de 501 (ou 301, 701…) et arriver exactement à zéro avant les autres.', d:[
+    'Les points de chaque volée sont retirés du score.',
+    'Sortie double : la dernière fléchette doit toucher un double, ou la bulle à 50.',
+    'Si l’on dépasse zéro, si l’on arrive à zéro sans la bonne sortie ou s’il reste 1, la volée est annulée : on reprend son score d’avant.',
+    'Entrée double : rien ne compte avant d’avoir touché un double.',
+    'Manches et sets : il faut gagner le nombre choisi. Le premier lanceur change à chaque manche.',
+    'Avec une limite de tours, le score restant le plus bas gagne la manche.'],
+    a:'La plus haute finition est 170 : T20, T20, bulle 50. Laissez-vous 40 ou 32 pour finir : en cas de simple touché, il reste encore un double.'},
+  cricket: {b:'Fermer tous les numéros et avoir au moins autant de points que les autres.', d:[
+    'Seuls comptent les numéros choisis (15 à 20 et la bulle en version classique).',
+    'Il faut trois touches pour fermer un numéro : un simple vaut une touche, un double deux, un triple trois. La bulle à 25 vaut une touche, celle à 50 en vaut deux.',
+    'Sur un numéro que vous avez fermé, chaque touche en plus rapporte sa valeur tant qu’un adversaire ne l’a pas fermé.',
+    'Cut-throat : ces points vont aux adversaires qui n’ont pas fermé, et le plus petit score gagne.',
+    'Sans points : le premier qui ferme tout gagne.'],
+    a:'Au tableau : une barre pour une touche, une croix pour deux, une croix entourée quand le numéro est fermé.'},
+  clock: {b:'Toucher les numéros de 1 à 20 dans l’ordre, avant les autres.', d:[
+    'On ne vise le numéro suivant qu’après avoir touché le numéro en cours.',
+    'Selon l’option, il faut toucher n’importe où, seulement les doubles ou seulement les triples.',
+    'Avec « Finir par la bulle », 25 ou 50 termine la partie.',
+    'Avec l’option d’avance, un double fait avancer de deux numéros et un triple de trois.'], a:'Seul, c’est un bon échauffement : essayez de battre votre nombre de fléchettes.'},
+  shanghai: {b:'Marquer le plus de points, ou réussir un Shanghai.', d:[
+    'Au premier tour on ne vise que le 1, au deuxième que le 2, et ainsi de suite.',
+    'Seul le numéro du tour rapporte : simple, double ou triple de sa valeur.',
+    'Un simple, un double et un triple du numéro dans la même volée font un Shanghai : victoire immédiate.'], a:'Les derniers tours rapportent le plus : rien n’est perdu avant la fin.'},
+  halve: {b:'Garder le plus gros score sans se faire couper en deux.', d:[
+    'Tout le monde part avec 40 points.',
+    'Neuf cibles se suivent : 15, 16, un double, 17, 18, un triple, 19, 20, puis la bulle.',
+    'Les touches sur la cible du tour s’ajoutent au score.',
+    'Aucune touche dans la volée : le score est divisé par deux, arrondi au-dessus.'], a:'Assurez d’abord une touche, puis cherchez les gros points.'},
+  killer: {b:'Être le dernier joueur en vie. Deux joueurs au minimum.', d:[
+    'L’application tire un numéro au sort pour chacun.',
+    'Il faut d’abord toucher la zone choisie de son propre numéro (le double, par défaut) pour devenir killer.',
+    'Un killer qui touche la zone d’un adversaire lui retire une vie.',
+    'Selon l’option, un killer qui touche encore son propre numéro perd une vie.',
+    'À zéro vie, on est éliminé.'], a:'À partir de trois joueurs, c’est le plus amusant : les alliances se font et se défont.'},
+  countup: {b:'Marquer le plus de points en un nombre de tours fixé.', d:['Toutes les fléchettes comptent, partout sur la cible.', 'Le total le plus élevé après le dernier tour gagne.'], a:'Le plus simple pour débuter ou jouer avec des enfants.'},
+  baseball: {b:'Marquer le plus de points en neuf manches (ou cinq).', d:[
+    'À la manche 1 on vise le 1, à la manche 2 le 2, et ainsi de suite.',
+    'Un simple rapporte 1 point, un double 2, un triple 3. Le reste ne compte pas.',
+    'En cas d’égalité en tête, on joue des manches supplémentaires sur les numéros suivants.'], a:'Neuf points par manche au maximum, avec trois triples.'},
+  golf: {b:'Finir le parcours avec le plus petit total.', d:[
+    'Chaque trou correspond à un numéro : trou 1 sur le 1, trou 2 sur le 2…',
+    'Seule la meilleure des trois fléchettes compte : triple 1 coup, double 2, simple 3, raté 5.',
+    'Les coups s’additionnent sur 9 ou 18 trous.'], a:'Ces valeurs varient d’un club à l’autre ; celles-ci sont celles de l’application.'},
+  gotcha: {b:'Atteindre exactement le score visé, en partant de zéro.', d:[
+    'Les points s’ajoutent. Si l’on dépasse le score visé, la volée est annulée.',
+    'Si une fléchette amène votre score exactement sur celui d’un adversaire, il repart à zéro.'], a:'Regardez le score des autres avant chaque fléchette : un petit écart est une occasion.'},
+  knock: {b:'Rester le dernier en vie. Deux joueurs au minimum.', d:[
+    'Le premier joueur lance une volée et fixe un score.',
+    'Le suivant doit faire strictement mieux, sinon il perd une vie.',
+    'C’est toujours la dernière volée jouée qu’il faut battre, même si elle était faible.',
+    'À zéro vie, on est éliminé.'], a:'Une grosse volée met la pression sur le joueur qui vous suit.'},
+  bob27: {b:'Travailler les doubles en gardant un score positif.', d:[
+    'On part avec 27 points et trois fléchettes par double : D1, puis D2… jusqu’à D20 et la bulle à 50.',
+    'Chaque double touché ajoute sa valeur : D10 rapporte 20 points par touche.',
+    'Aucune touche : on retire une fois la valeur du double.',
+    'À zéro ou en dessous, la partie s’arrête, sauf si l’option permet de continuer.'], a:'Finir avec un score positif est déjà un bon résultat.'},
+  ring: {b:'Toucher le plus de doubles (ou de triples) de 1 à 20.', d:['Trois fléchettes sur chaque numéro, dans l’ordre.', 'Une touche vaut un point. Le maximum est 60.'], a:'Regardez le pourcentage plutôt que le total pour suivre vos progrès.'},
+  sector: {b:'Répéter la même cible et mesurer sa réussite.', d:['Choisissez un numéro, une zone et un nombre de fléchettes.', 'Chaque fléchette dans la zone choisie compte une touche.'], a:'Le grand classique : 99 fléchettes sur le 20.'},
+  finish: {b:'Réussir le plus de finitions.', d:[
+    'L’application propose un score au hasard.', 'Vous avez trois fléchettes pour le finir sur un double ou la bulle à 50.',
+    'Dépasser, ou laisser 1, met fin à l’essai.'], a:'Le chemin conseillé s’adapte après chaque fléchette.'},
+  c121: {b:'Monter le plus haut possible à partir de 121.', d:[
+    'Neuf fléchettes, soit trois volées, pour finir 121 sur un double.', 'Réussi : l’objectif monte de 1. Raté : il baisse de 1, sans descendre sous 121.',
+    'Si l’on dépasse, la volée est annulée et on reprend au score d’avant.'], a:'Le résultat retenu est l’objectif le plus haut atteint.'},
+  prec: {b:'Lancer le plus près possible du point visé.', d:[
+    'L’application mesure en millimètres la distance entre chaque fléchette et le point visé.', 'La plus petite moyenne gagne. Une fléchette hors cible compte 200 mm si sa position est inconnue.'], a:'À la caméra, une erreur de quelques millimètres est normale.'},
+  group: {b:'Serrer ses trois fléchettes, où que ce soit sur la cible.', d:['On mesure le plus grand écart entre deux fléchettes de la volée.', 'La plus petite moyenne gagne.'], a:'La régularité du geste compte plus que l’endroit touché.'}
+};
+
 /* Vision : perspective de la cible et repérage de la pointe d'une fléchette
    par différence entre l'image d'avant et l'image d'après. Fonctions pures. */
 
@@ -641,7 +723,14 @@ function flou(a, w, h) {
 
 /* Différence corrigée de la lumière : gain global (médiane) puis décalage local (médiane par pavé).
    Avec les images couleur, les ombres (même teinte, plus sombre) sont effacées. */
+function bornes(a, w, h) { // min et max du voisinage 3x3, mémorisés pour l'image de référence
+  if (a.bn) return a.bn; const n = w * h, mn = new Uint8Array(n), mx = new Uint8Array(n), l = new Uint8Array(n), g = new Uint8Array(n);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y*w+x, p = a[x ? i-1 : i], q = a[i], z = a[x < w-1 ? i+1 : i]; l[i] = p < q ? (p < z ? p : z) : (q < z ? q : z); g[i] = p > q ? (p > z ? p : z) : (q > z ? q : z); }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y*w+x, u = y ? i-w : i, d = y < h-1 ? i+w : i; mn[i] = Math.min(l[u], l[i], l[d]); mx[i] = Math.max(g[u], g[i], g[d]); }
+  return a.bn = {mn, mx};
+}
 function diffImg(a, b, roi, w, h, A, B) {
+  const {mn, mx} = bornes(a, w, h);
   const {M} = roi, D = new Int16Array(w * h), hist = new Uint32Array(400); let n = 0;
   for (let i = 0; i < M.length; i += 3) if (M[i] && a[i] > 50 && b[i] > 8) { hist[Math.min(399, Math.round(b[i] / a[i] * 100))]++; n++; }
   let k = 0, g = 100; for (let c = 0; k < 400; k++) { c += hist[k]; if (c * 2 >= n) { g = k; break; } }
@@ -653,12 +742,15 @@ function diffImg(a, b, roi, w, h, A, B) {
     const med = Math.max(-25, Math.min(25, q - 511)); if (!med || m < 300) continue;
     for (let y = y0; y < Math.min(h, y0 + P); y++) for (let x = x0; x < Math.min(w, x0 + P); x++) { const i = y * w + x; if (M[i]) D[i] -= med; }
   }
-  const om = D.om = new Uint8Array(w * h); // 1 = pourrait être une ombre
+  const fin = D.slice(); // sans tolérance : sert seulement à suivre le fût jusqu'à la pointe
+  // un contour décalé d'un pixel n'est pas un changement
+  for (let i = 0; i < M.length; i++) { const d = D[i]; if (!d) continue; const v = a[i] + d; D[i] = v > mx[i] ? v - mx[i] : v < mn[i] ? v - mn[i] : 0; }
+  D.fin = fin; const om = D.om = new Uint8Array(w * h); // 1 = pourrait être une ombre
   if (A && B) for (let i = 0; i < M.length; i++) {
-    if (!M[i] || D[i] > -8) continue;
+    if (!M[i] || fin[i] > -8) continue;
     const j = i * 4, r = (B[j] * gain + 6) / (A[j] + 6), v = (B[j+1] * gain + 6) / (A[j+1] + 6), u = (B[j+2] * gain + 6) / (A[j+2] + 6);
     const lo = Math.min(r, v, u), hi = Math.max(r, v, u), mn = Math.min(A[j], A[j+1], A[j+2]) + 6;
-    if (lo > .36 && hi < .97 && hi - lo < .22 + 4 / mn) { om[i] = 1; if (lo > .42 && hi - lo < KS + 5 / mn) D[i] = 0; }
+    if (lo > .36 && hi < .97 && hi - lo < .22 + 4 / mn) { om[i] = 1; if (lo > .42 && hi - lo < KS + 5 / mn) D[i] = fin[i] = 0; }
   }
   return D;
 }
@@ -688,7 +780,7 @@ function suivreFut(DD, E, M, w, h, thr, inv, out) {
   let p = proj(inv, fx, fy); for (let k = 0; k < 6; k++) { const q = out(p[0], p[1], 130), a = proj(inv, q[0], q[1]), b = proj(inv, fx, fy); p = [p[0] + b[0] - a[0], p[1] + b[1] - a[1]]; }
   const pied = out(p[0], p[1], 0), off = Math.hypot(pied[0]-fx, pied[1]-fy); if (off < w * .035) return null;
   const ux = (pied[0]-fx)/off, uy = (pied[1]-fy)/off, th = thr * .45, T = Math.ceil(off * KT);
-  const on = (x, y) => { x = Math.round(x); y = Math.round(y); if (x < 1 || y < 1 || x >= w-1 || y >= h-1) return 0; const i = y*w+x, d = DD[i]; return M[i] && (d > th || d < -th) ? (om[i] ? KO * .99 : 1) : 0; };
+  const on = (x, y) => { x = Math.round(x); y = Math.round(y); if (x < 1 || y < 1 || x >= w-1 || y >= h-1) return 0; const i = y*w+x, d = DD.fin[i]; return M[i] && (d > th || d < -th) ? (om[i] ? KO * .99 : 1) : 0; };
   let top = null;
   for (let a = -20; a <= 20; a += 1) {
     const ta = a * Math.PI / 180, dx = ux*Math.cos(ta) - uy*Math.sin(ta), dy = ux*Math.sin(ta) + uy*Math.cos(ta);
@@ -707,7 +799,52 @@ function suivreFut(DD, E, M, w, h, thr, inv, out) {
   }
   if (!top || top.t < off * .55 || top.s < off * .15) return null;
   const t = top.t - 1.2 * sc; // le lissage allonge la pointe d'environ 1 mm
-  return {px: top.X0 + top.dx * t + .5, py: top.Y0 + top.dy * t + .5};
+  return {px: top.X0 + top.dx * t + .5, py: top.Y0 + top.dy * t + .5, fx, fy, R};
+}
+
+/* Stabilisation : transformation (homographie) qui superpose l'image courante à l'image de référence.
+   Recherche grossière puis moindres carrés robustes, sur les pixels de la zone utile. */
+function reduire(g, w, h, k) { const W = Math.floor(w / k), H = Math.floor(h / k), o = new Float32Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let s = 0; for (let j = 0; j < k; j++) for (let i = 0; i < k; i++) s += g[(y*k+j)*w + x*k+i]; o[y*W+x] = s / k / k; } return {o, W, H, k}; }
+const m3 = (a, b) => [0,3,6].flatMap(i => [0,1,2].map(j => a[i]*b[j] + a[i+1]*b[j+3] + a[i+2]*b[j+6]));
+function inv3(m) { const [a,b,c,d,e,f,g,h,i] = m, A = e*i-f*h, B = c*h-b*i, C = b*f-c*e, D = a*A + d*B + g*C; return [A, B, C, f*g-d*i, a*i-c*g, c*d-a*f, d*h-e*g, b*g-a*h, a*e-b*d].map(v => v / D); }
+function resoudre(A, n) { for (let c = 0; c < n; c++) { let p = c; for (let r = c+1; r < n; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r; [A[c], A[p]] = [A[p], A[c]]; if (Math.abs(A[c][c]) < 1e-9) return null; for (let r = 0; r < n; r++) if (r !== c) { const f = A[r][c] / A[c][c]; for (let k = c; k <= n; k++) A[r][k] -= f * A[c][k]; } } return A.map((l, i) => l[n] / l[i]); }
+function stabiliser(ref, cur, w, h, roi, depart) {
+  const niv = [8, 4, 2], py = ref.py || (ref.py = niv.map(k => reduire(ref, w, h, k))), pc = niv.map(k => reduire(cur, w, h, k)), S = w / 2, cx = w / 2, cy = h / 2;
+  let W = depart ? [...depart] : [1,0,0,0,1,0,0,0,1]; // coordonnées normalisées
+  const dans = (x, y) => roi.M[Math.min(h-1, y | 0) * w + Math.min(w-1, x | 0)];
+  { // décalage grossier (jusqu'à 5 % de la largeur)
+    const a = py[0], b = pc[0], k = 8, R = Math.ceil(w * .05 / k); let best = 1e9, bd = [0, 0];
+    for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) { let e = 0, n = 0;
+      for (let y = 1; y < a.H-1; y += 1) for (let x = 1; x < a.W-1; x += 1) { if (!dans(x*k+4, y*k+4)) continue; const u = (x*k+3.5-cx)/S, v = (y*k+3.5-cy)/S, q = W[6]*u+W[7]*v+W[8], X = Math.round(((W[0]*u+W[1]*v+W[2])/q*S+cx-3.5)/k) + dx, Y = Math.round(((W[3]*u+W[4]*v+W[5])/q*S+cy-3.5)/k) + dy; if (X < 0 || Y < 0 || X >= b.W || Y >= b.H) continue; e += Math.min(40, Math.abs(b.o[Y*b.W+X] - a.o[y*a.W+x])); n++; }
+      e = e / (n || 1) + Math.hypot(dx, dy) * .02; if (n > 50 && e < best) { best = e; bd = [dx, dy]; } }
+    W = m3([1,0,bd[0]*k/S,0,1,bd[1]*k/S,0,0,1], W);
+  }
+  let res = 99;
+  for (let l = 0; l < 3; l++) {
+    const {o:a, W:aw, H:ah, k} = py[l], b = pc[l].o, P = [], c = (k - 1) / 2, pas = l === 2 ? 2 : 1;
+    for (let y = 1; y < ah-1; y += pas) for (let x = 1; x < aw-1; x += pas) { const i = y*aw+x, gx = (a[i+1]-a[i-1])/2, gy = (a[i+aw]-a[i-aw])/2; if (Math.abs(gx) + Math.abs(gy) < 4 || !dans(x*k+c, y*k+c)) continue; const u = (x*k+c-cx)/S, v = (y*k+c-cy)/S; P.push([u, v, a[i], gx, gy]); }
+    if (P.length < 60) return null;
+    for (let it = 0; it < (l === 2 ? 5 : 8); it++) {
+      const E = new Float32Array(P.length), ab = []; let g1 = 0;
+      for (let q = 0; q < P.length; q++) { const [u, v, z] = P[q], d = W[6]*u+W[7]*v+W[8], X = ((W[0]*u+W[1]*v+W[2])/d*S+cx-c)/k, Y = ((W[3]*u+W[4]*v+W[5])/d*S+cy-c)/k; if (!(X >= 0 && Y >= 0 && X < aw-1 && Y < ah-1)) { E[q] = NaN; continue; } const x0 = X|0, y0 = Y|0, fx = X-x0, fy = Y-y0, j = y0*aw+x0; E[q] = (b[j]*(1-fx)+b[j+1]*fx)*(1-fy)+(b[j+aw]*(1-fx)+b[j+aw+1]*fx)*fy - z; ab.push(E[q]); }
+      if (ab.length < P.length * .6) return null;
+      ab.sort((p, q) => p - q); const med = ab[ab.length >> 1], dv = ab.map(v => Math.abs(v - med)).sort((p, q) => p - q), sg = Math.max(2, dv[dv.length >> 1] * 1.48); res = sg; g1 = med;
+      const A = [...Array(8)].map(() => new Float64Array(9)), J = new Float64Array(8);
+      for (let q = 0; q < P.length; q++) { const e = E[q] - g1; if (!(Math.abs(e) < sg * 3.5)) continue; const [u, v, , gx, gy] = P[q], wt = (1 - (e / sg / 3.5) ** 2) ** 2, t = u*gx + v*gy; J[0] = gx*u; J[1] = gx*v; J[2] = gx; J[3] = gy*u; J[4] = gy*v; J[5] = gy; J[6] = -u*t; J[7] = -v*t; for (let i = 0; i < 8; i++) { const z = J[i]*wt; for (let j = i; j < 8; j++) A[i][j] += z*J[j]; A[i][8] += z*e; } }
+      for (let i = 0; i < 8; i++) { for (let j = 0; j < i; j++) A[i][j] = A[j][i]; A[i][i] *= 1.0005; }
+      const d = resoudre(A.map(l => [...l]), 8); if (!d) return null; const f = k / S, D = [1+d[0]*f, d[1]*f, d[2]*f, d[3]*f, 1+d[4]*f, d[5]*f, d[6]*f, d[7]*f, 1];
+      W = m3(W, inv3(D)); W = W.map(v => v / W[8]); if (Math.max(...d.map(Math.abs)) < .02) break;
+    }
+  }
+  const N = [S,0,cx,0,S,cy,0,0,1], Hp = m3(m3(N, W), inv3(N)); let dep = 0;
+  for (const [x, y] of [[w*.25,h*.25],[w*.75,h*.25],[w*.25,h*.75],[w*.75,h*.75]]) { const p = proj(Hp.map(v => v / Hp[8]), x, y); dep = Math.max(dep, Math.hypot(p[0]-x, p[1]-y)); }
+  return {W, H:Hp.map(v => v / Hp[8]), dep, res};
+}
+/* Redresse l'image courante dans le repère de la référence ; hors image : pixels de la référence */
+function redresser(rgba, H, w, h, fond) {
+  const o = new Uint8ClampedArray(rgba.length);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const q = H[6]*x+H[7]*y+1, X = (H[0]*x+H[1]*y+H[2])/q, Y = (H[3]*x+H[4]*y+H[5])/q, i = (y*w+x)*4; if (!(X >= 0 && Y >= 0 && X < w-1 && Y < h-1)) { for (let c = 0; c < 4; c++) o[i+c] = fond[i+c]; continue; } const x0 = X|0, y0 = Y|0, a = X-x0, b = Y-y0, j = (y0*w+x0)*4, k = j+w*4; for (let c = 0; c < 3; c++) o[i+c] = (rgba[j+c]*(1-a)+rgba[j+4+c]*a)*(1-b)+(rgba[k+c]*(1-a)+rgba[k+4+c]*a)*b; o[i+3] = 255; }
+  return o;
 }
 
 /* Trouve la pointe de la fléchette apparue entre ref et cur. Renvoie {px,py (image), x,y (mm), size} ou null */
@@ -718,6 +855,9 @@ function findDart(ref, cur, w, h, H, roi, thr = 24, A, B) {
     const i = y * w + x; if (!D[i]) continue;
     if (D[i-w-1] + D[i-w] + D[i-w+1] + D[i-1] + D[i+1] + D[i+w-1] + D[i+w] + D[i+w+1] >= 2) E[i] = 1;
   }
+  // même carte sans tolérance aux bords : plus fine, pour situer l'empennage et la pointe
+  const DF = DD.fin, E1 = new Uint8Array(w * h), hot = i => DF[i] > thr || DF[i] < -thr ? 1 : 0;
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; if (hot(i) && hot(i-w-1) + hot(i-w) + hot(i-w+1) + hot(i-1) + hot(i+1) + hot(i+w-1) + hot(i+w) + hot(i+w+1) >= 2) E1[i] = 1; }
   // composantes connexes, avec 2 pixels de tolérance
   const seen = new Uint8Array(w * h), comps = [];
   for (let s = 0; s < E.length; s++) {
@@ -744,7 +884,9 @@ function findDart(ref, cur, w, h, H, roi, thr = 24, A, B) {
   // vue oblique : la perspective donne la direction et la longueur attendues de l'empennage à la pointe
   {
     const out = outOf(H, w, h), O = out(0, 0, 0), O1 = out(0, 0, 130), oblique = Math.hypot(O[0] - O1[0], O[1] - O1[1]) > w * .05;
-    if (oblique) { const r = suivreFut(DD, E, M, w, h, thr, inv, out); if (r) { const q = proj(inv, r.px, r.py); return {px:r.px, py:r.py, x:q[0], y:q[1], size:comps[0].length}; } }
+    if (oblique) { const r = suivreFut(DD, E1, M, w, h, thr, inv, out); if (r) { const q = proj(inv, r.px, r.py); let tot = 0, ici = 0; const dx = r.px - r.fx, dy = r.py - r.fy, L2 = dx*dx + dy*dy;
+      for (let i = 0; i < E.length; i++) if (E[i] && !DD.om[i]) { tot++; const x = i % w - r.fx, y = ((i / w) | 0) - r.fy, t = Math.max(-.35, Math.min(1.05, (x*dx + y*dy) / L2)), d = Math.hypot(x - t*dx, y - t*dy); if (d < (t < .35 ? r.R * 2.1 : r.R * .9)) ici++; }
+      return {px:r.px, py:r.py, x:q[0], y:q[1], size:comps[0].length, part:ici / (tot || 1), masse:ici / (r.R * r.R)}; } }
   }
   let P = comps[0], L = line(P);
   // rattacher les morceaux alignés avec le plus gros (fût ou pointe séparés de l'empennage)
@@ -764,7 +906,7 @@ function findDart(ref, cur, w, h, H, roi, thr = 24, A, B) {
   vote = dot * Math.min(2, off / (w * .03)) + (off > w * .05 ? 0 : Math.max(-1, Math.min(1, thin / 3)) * .8);
   const end = vote >= 0 ? hi : lo, near = T.filter(p => Math.abs(p.t - end) <= 1.5);
   const px = near.reduce((s, p) => s + p.x, 0) / near.length + .5, py = near.reduce((s, p) => s + p.y, 0) / near.length + .5, r = proj(inv, px, py);
-  return {px, py, x:r[0], y:r[1], size:P.length};
+  return {px, py, x:r[0], y:r[1], size:P.length, part:P.length / comps.reduce((a, c) => a + c.length, 0), masse:1};
 }
 
 /* ================= recherche automatique de la cible ================= */
@@ -973,7 +1115,7 @@ const LS = {
   get(k, d) { try { const v = localStorage.getItem('flech.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('flech.' + k, JSON.stringify(v)); return true; } catch (e) { return false; } }
 };
-const DEF = { voix: true, voixNom: '', debit: 1.05, chaque: false, style: 'fr', voixEn: '', grave: .9, conseil: true, suivant: true, sens: 24, url: '', code: '' };
+const DEF = { voix: true, voixNom: '', debit: 1.05, chaque: false, style: 'fr', voixEn: '', grave: .9, conseil: true, suivant: true, sens: 24, prud: 1, url: '', code: '' };
 const BOTS = [['Robot débutant', 55], ['Robot loisir', 34], ['Robot confirmé', 21], ['Robot expert', 12]];
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const dateFr = t => new Date(t).toLocaleString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -1108,10 +1250,11 @@ const PlanPose = () => <svg viewBox="0 0 380 232" className="plan" role="img" ar
   <g transform="rotate(38 228 180)"><rect x="222" y="146" width="11" height="66" rx="4" fill="#fff" /><circle cx="233" cy="158" r="3.4" fill="#121111" /></g><path d="M176 220h84" stroke="#c4bfba" strokeWidth="5" /><path d="M214 200l-10 20" stroke="#c4bfba" strokeWidth="5" />
   <g fill="#fff" fontSize="15" fontWeight="600"><text x="10" y="76">Trajectoire des fléchettes</text><text x="326" y="26" textAnchor="end">Cible</text><text x="158" y="172" textAnchor="end">Téléphone ou</text><text x="158" y="190" textAnchor="end">tablette, incliné</text><text x="276" y="200">40 à</text><text x="276" y="218">70 cm</text></g></svg>;
 
-function Camera({ grand, onActif, onGrand, api, onLancer, onRemplacer, onRetrait, tour, nb, points, seuil, robot, suivant }) {
+function Camera({ grand, onActif, onGrand, api, onLancer, onRemplacer, onRetrait, tour, nb, points, seuil, prud, robot, suivant }) {
   const vid = useRef(null), svg = useRef(null), st = useRef({}), S = st.current;
   const [etat, setEtat] = useState('off'), [etape, setEtape0] = useState('jeu'), [dim, setDim] = useState([4, 3]), [pts, setPts0] = useState(() => (LS.get('calib2', null) || {}).pts || CALIB0),
-    [face, setFace] = useState(() => LS.get('face', 'environment')), [msg, setMsg0] = useState(''), [info, setInfo] = useState(null), [vuTest, setVuTest] = useState(null), [corr, setCorr] = useState(false), [ton, setTon] = useState(''), [diag, setDiag] = useState(null), [montre, setMontre] = useState(false), [cible, setCible] = useState(null);
+    [face, setFace] = useState(() => LS.get('face', 'environment')), [msg, setMsg0] = useState(''), [info, setInfo] = useState(null), [vuTest, setVuTest] = useState(null), [corr, setCorr] = useState(false), [ton, setTon] = useState(''), [diag, setDiag] = useState(null), [montre, setMontre] = useState(false), [cible, setCible] = useState(null), [pause, setPause0] = useState(false), [dec, setDec] = useState(null);
+  const setPause = v => { S.pause = v; S.cand = null; setPause0(v); if (!v) { S.calme = 0; setMsg('Détection reprise.', 'ok'); } };
   const [mod, setMod0] = useState(() => (LS.get('calib2', null) || {}).mod || CLASSIQUE), setMod = m => { S.mod = m; setMod0(m); };
   const tem = m => m && m.gen ? m : TEM, zone = (x, y, m) => { const p = normer({ x, y }, m || S.mod); return { ...hit(p.x, p.y), x: p.x, y: p.y }; };
 const PLEIN = { x: 0, y: 0, s: 1 }, [Z, setZ0] = useState(PLEIN), [D, setD] = useState(null), [ch, setCh] = useState(-1), [zoom, setZoom] = useState(null);
@@ -1121,13 +1264,14 @@ const PLEIN = { x: 0, y: 0, s: 1 }, [Z, setZ0] = useState(PLEIN), [D, setD] = us
   const setMsg = (m, t = '') => { setMsg0(m); setTon(t); };
   const setEtape = e => { S.etape = e; setEtape0(e); setD(null); setCh(-1); if (e === 'cadre') setZ(PLEIN); }, setPts = p => { S.pts = p; setPts0(p); };
   if (!S.pts) { S.pts = pts; S.Z = Z; S.mod = mod; S.rot = (LS.get('calib2', null) || {}).rot || 0; S.main = !!(LS.get('calib2', null) || {}).main; S.etape = 'jeu'; }
-  const live = useRef({}); live.current = { onLancer, onRetrait, nb, seuil, robot, montre, suivant };
-  const H = useMemo(() => homography(MARKS, pts.map(p => [p[0] * dim[0], p[1] * dim[1]])), [pts, dim]);
+  const live = useRef({}); live.current = { onLancer, onRetrait, nb, seuil, robot, montre, suivant, prud };
+  const aff = etape === 'jeu' || etape === 'test' ? dec || pts : pts, H = useMemo(() => homography(MARKS, aff.map(p => [p[0] * dim[0], p[1] * dim[1]])), [aff, dim]);
   const calib = () => LS.get('calib2', null);
 
   const zoomer = async v => { const c = S.cap, t = S.flux && S.flux.getVideoTracks()[0]; if (!c || !t) return; v = Math.max(c.min, Math.min(c.max, v)); try { await t.applyConstraints({ advanced: [{ zoom: v }] }); S.zv = OPTIQUE.z = Math.max(1, v); setZoom(v); S.P = null; S.vit = null; S.apres = Date.now() + 400; } catch (e) { S.cap = null; setZoom(null); } };
   const arreter = () => { clearInterval(S.t); S.t = 0; S.flux && S.flux.getTracks().forEach(t => t.stop()); S.flux = null; };
   const demarrer = async (f, vers) => {
+    try { if (window.DeviceMotionEvent && DeviceMotionEvent.requestPermission) DeviceMotionEvent.requestPermission().catch(() => {}); } catch (e) {}
     arreter(); setEtat('att');
     try {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw { name: 'NonDispo' };
@@ -1144,6 +1288,7 @@ const PLEIN = { x: 0, y: 0, s: 1 }, [Z, setZ0] = useState(PLEIN), [D, setD] = us
       S.t = setInterval(tick, 140);
     } catch (e) { arreter(); setEtat(e.name === 'NotAllowedError' ? 'refus' : e.name === 'NotReadableError' ? 'prise' : 'non'); }
   };
+  useEffect(() => { const f = e => { const a = e.acceleration, g = e.rotationRate; if ((a && Math.hypot(a.x || 0, a.y || 0, a.z || 0) > .5) || (g && Math.hypot(g.alpha || 0, g.beta || 0, g.gamma || 0) > 6)) S.secousse = Date.now(); }; window.addEventListener('devicemotion', f); return () => window.removeEventListener('devicemotion', f); }, []);
   useEffect(() => { S.mort = false; if (LS.get('camOk', false) && calib()) demarrer(face);
     const vis = () => { if (!document.hidden && S.flux && S.flux.getVideoTracks()[0].readyState === 'ended') { arreter(); setEtat('coupe'); } };
     document.addEventListener('visibilitychange', vis);
@@ -1220,8 +1365,8 @@ const PLEIN = { x: 0, y: 0, s: 1 }, [Z, setZ0] = useState(PLEIN), [D, setD] = us
     }
 
     // ---- étapes « test » et « jeu » : repérage des fléchettes
-    if (L.robot && e === 'jeu') { S.prec = null; return; }
-    if (S.roiPts !== S.pts) { S.H = homography(MARKS, px(S.pts)); if (!S.H) return; S.roi = roiMask(S.H, w, h); S.roiPts = S.pts; S.prec = S.vide = S.ref = null; S.calme = 0; S.base = []; }
+    if ((L.robot || S.pause) && e === 'jeu') { S.prec = null; S.cand = null; return; }
+    if (S.roiPts !== S.pts) { S.H = homography(MARKS, px(S.pts)); if (!S.H) return; S.roi = roiMask(S.H, w, h); S.roiPts = S.pts; S.prec = S.vide = S.ref = null; S.calme = 0; S.base = []; S.W = null; S.cand = null; setDec(null); }
     const roi = S.roi, thr = L.seuil;
     if (!S.prec) { S.prec = gm; return; }
     const bouge = changed(S.prec, gm, roi, 22); S.prec = gm;
@@ -1230,35 +1375,50 @@ const PLEIN = { x: 0, y: 0, s: 1 }, [Z, setZ0] = useState(PLEIN), [D, setD] = us
     const fond = [...S.base].sort((a, b) => a - b)[Math.floor(S.base.length * .3)], calme = bouge < Math.max(.0015, fond * 2 + .0008);
     S.calme = calme ? S.calme + 1 : 0;
     if (L.montre) setDiag(d => ({ ...d, bouge, fond }));
+    if (now - (S.secousse || 0) < 700) { S.calme = 0; S.cand = null; S.bougeait = true; setMsg('L’appareil bouge, j’attends…', 'att'); return; }
+    if (fond > .05) { S.cand = null; setMsg('L’image tremble : posez l’appareil sur un support.', 'att'); return; }
     if (!calme) { S.grosMvt = now; return; }
     if (S.calme < 3 || now < (S.apresA || 0)) return;
     S.apresA = 0; try { analyse(e, L, raw, w, h, px, nr, now, roi, thr); } finally { S.apresA = Date.now() + Math.min(900, (Date.now() - now) * 1.2); }
   };
+  // grand déplacement : on cherche la cible dans toute l'image
+  const retrouver = L => {
+    const f = photo(640, PLEIN), z = chercherCible(f.K), D = v0();
+    if (!z || z.q < .5) return setMsg('La caméra ou la cible a trop bougé et je ne la retrouve pas : touchez « Refaire le réglage ».', 'att');
+    S.bloc = L.nb > 0 || S.attend; S.main = false; setMod(z.mod); let n = f.nr(z.pts); if (S.rot) n = tourner(n.map(p => [p[0] * D.w, p[1] * D.h]), S.rot).map(p => [p[0] / D.w, p[1] / D.h]);
+    setZ(cadreSerre(n)); const g = photo(), y = S.rot % 2 ? { pts: g.px(n), q: z.q } : caler(g.K, g.px(n), S.mod); garder(g.nr(y.pts), y.q);
+    setMsg(S.bloc ? 'L’appareil a bougé, je me suis réajusté. Retirez les fléchettes puis touchez « Cible vide ».' : 'L’appareil a bougé, je me suis réajusté.', 'att'); dit('Vue réajustée');
+  };
   const analyse = (e, L, raw, w, h, px, nr, now, roi, thr) => {
     if (S.bloc && !S.neuf) return;
     S.bloc = false;
-    const A = flou(raw, w, h), g = toGray(A, w, h), F = { g, A };
+    let brut = raw, A = flou(raw, w, h), g = toGray(A, w, h);
+    if (S.vide && !S.neuf) {
+      // le téléphone a pu bouger un peu : on superpose l'image à la cible vide avant toute comparaison
+      const z = stabiliser(S.vide.g, g, w, h, roi, S.W) || (S.W && stabiliser(S.vide.g, g, w, h, roi));
+      if (!z || z.dep > w * .09 || z.res > 26) { S.W = null; S.cand = null; S.perdu = (S.perdu || 0) + 1; if (S.perdu > 4) { S.perdu = 0; if (e === 'jeu') retrouver(L); else setMsg('L’appareil a trop bougé : touchez « Refaire le cadrage ».', 'att'); } return; }
+      S.perdu = 0; S.W = z.W; if (z.dep > .6) { brut = redresser(raw, z.H, w, h, S.vide.raw); A = flou(brut, w, h); g = toGray(A, w, h); }
+      const HD = z.dep > 1.5 ? S.pts.map(p => { const [q] = px([p]), t = proj(z.H, ...q); return nr([t])[0]; }) : null; if (HD || S.aDec) { S.aDec = !!HD; setDec(HD); }
+      if (L.montre) setDiag(d => ({ ...d, dep: z.dep }));
+    }
+    const F = { g, A, raw: brut };
     if (!S.vide || S.neuf) { S.vide = S.ref = F; S.neuf = S.attend = false; setMsg(e === 'test' ? 'Plantez une fléchette où vous voulez, puis écartez-vous.' : 'Prêt : lancez !', 'ok'); if (e === 'jeu') dit('Caméra prête'); return; }
     const dif = (a, b) => changed(a.g, b.g, roi, thr, w, h, a.A, b.A), pres = dif(S.vide, F);
-    // la caméra ou la cible a-t-elle bougé ?
-    if (e === 'jeu' && now > (S.ctl || 0)) {
-      S.ctl = now + 5000; const K = canaux(raw, w, h), T = tem(S.mod), q = accord(K, px(S.pts), T), c = calib();
-      if (c && q < c.q * .6) {
-        if (!S.dbl) { S.dbl = 1; S.ctl = now + 1500; return; }
-        S.dbl = 0; const f = photo(640, PLEIN), z = chercherCible(f.K);
-        if (z && z.q > .5) { S.bloc = L.nb > 0 || S.attend; S.main = false; setMod(z.mod); let n = f.nr(z.pts); if (S.rot) n = tourner(n.map(p => [p[0] * v0().w, p[1] * v0().h]), S.rot).map(p => [p[0] / v0().w, p[1] / v0().h]); setZ(cadreSerre(n)); const g = photo(), y = S.rot % 2 ? { pts: g.px(n), q: z.q } : caler(g.K, g.px(n), S.mod); garder(g.nr(y.pts), y.q); setMsg(S.bloc ? 'La vue avait bougé, je me suis réajusté. Retirez les fléchettes puis touchez « Cible vide ».' : 'La vue avait bougé, je me suis réajusté.', 'att'); dit('Vue réajustée'); }
-        else setMsg('La caméra ou la cible a bougé et je ne la retrouve pas : touchez « Refaire le réglage ».', 'att');
-        return;
-      } S.dbl = 0;
-    }
+    if (S.bougeait) { S.bougeait = false; if (!S.attend) setMsg('Prêt : lancez !', 'ok'); }
     if (S.attend) { if (pres < .0012) { S.attend = false; S.vide = S.ref = F; if (e === 'test') return finTest(); setMsg(L.suivant ? `${L.suivant}, à toi : lance !` : 'Cible libre : à vous de lancer.', 'ok'); } else setMsg(L.suivant ? `Au tour de ${L.suivant} : retirez les fléchettes` : 'Retirez les fléchettes', 'att'); return; }
     const c = dif(S.ref, F);
     if (L.montre) setDiag(d => ({ ...d, c, pres }));
-    if (c < .0012) { if (c < .0003) { S.ref = F; if (pres < .0003) S.vide = F; } return; }
+    if (c < .0012) { S.cand = null; if (c < .0003) { S.ref = F; if (pres < .0003) S.vide = F; } return; }
     if (c > .2) { setMsg('Quelqu’un devant la cible, ou lumière changée. Si ça dure, touchez « Cible vide ».', 'att'); return; }
     if (pres < .0012) { S.vide = S.ref = F; if (e === 'test') { setVuTest(null); setMsg('Fléchette retirée. Plantez-en une.', 'ok'); } else if (L.nb > 0) { L.onRetrait(); setMsg('Fléchettes retirées, au suivant !', 'ok'); } return; }
     if (pres < dif(S.vide, S.ref) - c * .5) { S.ref = F; return; }
     const d = findDart(S.ref.g, g, w, h, S.H, roi, thr, S.ref.A, A);
+    // une vraie fléchette explique presque tout le changement ; sinon c'est une main, une ombre ou un reflet
+    if (d && (d.rejet || d.part < .6 || d.masse < .8)) { S.cand = null; S.doute = S.doute || now; if (now - S.doute > 4000) { S.doute = 0; S.ref = F; setMsg('Changement qui ne ressemble pas à une fléchette : ignoré. Si c’en était une, touchez sa pointe.', 'att'); } return; }
+    S.doute = 0;
+    // elle doit rester au même endroit sur plusieurs analyses avant de compter
+    const P = [{ n: 1, ms: 0 }, { n: 2, ms: 350 }, { n: 3, ms: 900 }][L.prud ?? 1];
+    if (d) { const k = S.cand; if (k && Math.hypot(k.x - d.x, k.y - d.y) < 7) { k.n++; k.x = d.x; k.y = d.y; } else S.cand = { x: d.x, y: d.y, n: 1, t: now }; if (S.cand.n < P.n || now - S.cand.t < P.ms) return; S.cand = null; }
     S.ref = F;
     if (!d) { setMsg('Quelque chose a changé, mais je ne reconnais pas de fléchette. Touchez sa pointe sur l’image.', 'att'); return; }
     const z = zone(d.x, d.y);
@@ -1268,7 +1428,7 @@ const PLEIN = { x: 0, y: 0, s: 1 }, [Z, setZ0] = useState(PLEIN), [D, setD] = us
   const finTest = () => { setVuTest(null); setEtape('jeu'); setMsg('Réglage terminé : lancez !', 'ok'); dit('Réglage terminé. À vous de jouer'); };
 
   const loc = e => { const b = svg.current.getBoundingClientRect(); return [V.x + (e.clientX - b.left) / b.width * V.s, V.y + (e.clientY - b.top) / b.height * V.s]; };
-  const surCible = p => { const r = proj(homography(pts.map(q => [q[0] * dim[0], q[1] * dim[1]]), MARKS), p[0] * dim[0], p[1] * dim[1]); return zone(...r); };
+  const surCible = p => { const r = proj(homography(aff.map(q => [q[0] * dim[0], q[1] * dim[1]]), MARKS), p[0] * dim[0], p[1] * dim[1]); return zone(...r); };
   const drag = useRef(-1);
   const bas = e => {
     const p = loc(e);
@@ -1301,7 +1461,7 @@ const PLEIN = { x: 0, y: 0, s: 1 }, [Z, setZ0] = useState(PLEIN), [D, setD] = us
     return d.m === 3 ? z(t1, t2) : d.m === 2 ? z(d1, 170) : Math.hypot(d.x || 0, d.y || 0) < 103 && d.x != null ? z(b1, t1) : z(t2, d1); };
   // commandes vocales de l'assistant et de la caméra
   const juste = () => { S.attend = true; setVuTest({ ...vuTest }); }, faux = () => setVuTest({ ...vuTest, faux: true });
-  api.current = { actif: etat === 'on' && etape === 'jeu', vide: () => { S.neuf = true; S.attend = false; }, regler: () => etat === 'on' ? recommencer() : setEtape('intro'),
+  api.current = { pause: v => setPause(v), actif: etat === 'on' && etape === 'jeu', vide: () => { S.neuf = true; S.attend = false; }, regler: () => etat === 'on' ? recommencer() : setEtape('intro'),
     oui: () => { if (etat !== 'on') { if (etape === 'intro') demarrer(face, 'cadre'); } else if (etape === 'cadre' && info && !info.rien && info.entiere) { caleVue(); setMsg(''); setEtape('verif'); } else if (etape === 'verif') valider(); else if (etape === 'test' && vuTest && !vuTest.faux) juste(); },
     non: () => { if (etape === 'verif') recommencer(); else if (etape === 'test' && vuTest && !vuTest.faux) faux(); } };
   useEffect(() => () => { api.current = {}; }, []);
@@ -1362,9 +1522,9 @@ const PLEIN = { x: 0, y: 0, s: 1 }, [Z, setZ0] = useState(PLEIN), [D, setD] = us
         : !vuTest.faux ? <><p className="msg" role="status">Je vois <b className="grosvu">{vuTest.s ? label(vuTest) : 'à côté'}</b> Est-ce juste ?</p><div className="camb"><button className="pr" onClick={juste}>C’est juste</button><button onClick={faux}>C’est faux</button></div></>
         : <><p className="msg" role="status">{vuTest.ecart == null ? 'Touchez la vraie pointe de la fléchette sur l’image.' : vuTest.ecart < 15 ? `Écart de ${vuTest.ecart} mm : les repères sont un peu décalés. Ajustez-les à la main, ou rapprochez l’appareil.` : `Écart de ${vuTest.ecart} mm : la pointe a été confondue avec une autre partie ou une ombre. Placez l’appareil plus de biais et adoucissez les ombres.`}</p>
           <div className="camb">{vuTest.ecart != null && <button className="pr" onClick={() => { setVuTest(null); setEtape('main'); }}>Ajuster les repères</button>}<button onClick={() => { S.vide = null; setVuTest(null); setMsg('Retirez la fléchette, puis écartez-vous…', 'att'); S.attend = false; }}>Refaire un essai</button><button onClick={recommencer}>Refaire le cadrage</button></div></>)}
-      {etape === 'jeu' && <><p className={'msg ' + ton} role="status">{corr ? 'Touchez la vraie pointe sur l’image.' : msg || (points.length ? 'Fléchette comptée. Suivante !' : 'Laissez la cible vide un instant…')}</p>
-        <div className="camb">{points.length > 0 && <button className={corr ? 'on' : ''} aria-pressed={corr} onClick={() => setCorr(!corr)}>Corriger la dernière</button>}<button onClick={() => { S.neuf = true; }}>Cible vide</button>{!grand && <button onClick={onGrand}>Plein écran</button>}{!grand && <button onClick={recommencer}>Refaire le réglage</button>}{!grand && <button className={montre ? 'on' : ''} aria-pressed={montre} onClick={() => setMontre(!montre)}>Diagnostic</button>}</div>
-        {montre && diag && <p className="diag">Mouvement {(diag.bouge * 100 || 0).toFixed(2)} % (repos {(diag.fond * 100 || 0).toFixed(2)}) · changement {(diag.c * 100 || 0).toFixed(2)} % · fléchettes {(diag.pres * 100 || 0).toFixed(2)} % · seuil {seuil} · repères {((calib() || {}).q || 0).toFixed(2)} · {dim.join('×')}</p>}</>}
+      {etape === 'jeu' && <><p className={'msg ' + ton} role="status">{pause ? 'Détection en pause : rien n’est compté.' : corr ? 'Touchez la vraie pointe sur l’image.' : msg || (points.length ? 'Fléchette comptée. Suivante !' : 'Laissez la cible vide un instant…')}</p>
+        <div className="camb">{points.length > 0 && <button className={corr ? 'on' : ''} aria-pressed={corr} onClick={() => setCorr(!corr)}>Corriger la dernière</button>}<button className={pause ? 'on' : ''} aria-pressed={pause} onClick={() => setPause(!pause)}>{pause ? 'Reprendre' : 'Pause'}</button><button onClick={() => { S.neuf = true; }}>Cible vide</button>{!grand && <button onClick={onGrand}>Plein écran</button>}{!grand && <button onClick={recommencer}>Refaire le réglage</button>}{!grand && <button className={montre ? 'on' : ''} aria-pressed={montre} onClick={() => setMontre(!montre)}>Diagnostic</button>}</div>
+        {montre && diag && <p className="diag">Décalage {(diag.dep || 0).toFixed(1)} px · mouvement {(diag.bouge * 100 || 0).toFixed(2)} % (repos {(diag.fond * 100 || 0).toFixed(2)}) · changement {(diag.c * 100 || 0).toFixed(2)} % · fléchettes {(diag.pres * 100 || 0).toFixed(2)} % · seuil {seuil} · repères {((calib() || {}).q || 0).toFixed(2)} · {dim.join('×')}</p>}</>}
     </div>}
   </div>;
 }
@@ -1444,7 +1604,7 @@ function Jeu({ partie, majPartie, S, setS, quitter, rejouer }) {
   }, []);
   const [camOn, setCamOn] = useState(false), [pe, setPe0] = useState(() => LS.get('grand', true)), grand = pe && mode === 'cam' && camOn;
   const setPe = v => { setPe0(v); LS.set('grand', v); const d = document; try { if (v && d.documentElement.requestFullscreen) d.documentElement.requestFullscreen().catch(() => {}); else if (!v && d.fullscreenElement) d.exitFullscreen().catch(() => {}); } catch (e) {} };
-  const camApi = useRef({}), [aide, setAide] = useState(false), camActive = () => mode === 'cam' && camApi.current.actif;
+  const camApi = useRef({}), [aide, setAide] = useState(false), [regles, setRegles] = useState(false), camActive = () => mode === 'cam' && camApi.current.actif;
   // Quand la caméra compte, un simple « 20 » entendu dans la conversation ne doit rien ajouter :
   // il faut dire « corrige triple 20 », « ajoute double 16 » ou « raté ».
   const ordres = acts => {
@@ -1463,10 +1623,11 @@ function Jeu({ partie, majPartie, S, setS, quitter, rejouer }) {
         else if (x === 'anglais' || x === 'francais') { const n = { ...S, voix: true, style: x === 'anglais' ? 'en' : 'fr' }; setS(n); Voix.S = n; x === 'anglais' ? Voix.ditEn([{ t: 'Game on!', r: .85, p: .85 }], true) : Voix.dit('Annonces en français', true); }
         else if (x === 'cam' || x === 'cible' || x === 'clavier') { if (x !== 'clavier' || !xy) choisir(x); }
         else if (x === 'grand' || x === 'petit') { setPe(x === 'grand'); if (x === 'grand' && mode !== 'cam') choisir('cam'); }
+        else if (x === 'pause') { C.pause && C.pause(true); Voix.dit('Détection en pause', true); } else if (x === 'reprise') { C.pause && C.pause(false); Voix.dit('Détection reprise', true); }
         else if (x === 'vide') C.vide && C.vide(); else if (x === 'regler') C.regler && C.regler();
         else if (x === 'oui') C.oui && C.oui(); else if (x === 'non') C.non && C.non();
         else if (x === 'revanche') { if (s.over) rejouer(cur.current); else Voix.dit('La partie n’est pas finie', true); }
-        else if (x === 'quitter') quitter(); else if (x === 'aide') setAide(true);
+        else if (x === 'quitter') quitter(); else if (x === 'aide') setAide(true); else if (x === 'regles') setRegles(true);
         continue;
       }
       if (bot || s.over) continue;
@@ -1491,7 +1652,7 @@ function Jeu({ partie, majPartie, S, setS, quitter, rejouer }) {
   return <div className={'jeu' + (grand ? ' grand' : '')}>
     <header>
       <button onClick={quitter}>Quitter</button>
-      <h1>{gameTitle(partie)}<small>{g.o.legs > 1 ? `Manche ${g.legNo} · ` : ''}Tour {g.round}{G.rounds && G.rounds(g) ? '/' + G.rounds(g) : ''}</small></h1>
+      <h1><button className="hr" onClick={() => setRegles(true)} aria-label={`Règles : ${gameTitle(partie)}`}>{gameTitle(partie)}<u>Règles</u></button><small>{g.o.legs > 1 ? `Manche ${g.legNo} · ` : ''}Tour {g.round}{G.rounds && G.rounds(g) ? '/' + G.rounds(g) : ''}</small></h1>
       <button className={micro.etat === 'on' ? 'on' : ''} aria-pressed={micro.etat === 'on'} onClick={micro.basculer}>Micro</button>
       <button className={S.voix ? 'on' : ''} aria-pressed={S.voix} onClick={() => { if (S.voix && window.speechSynthesis) speechSynthesis.cancel(); setS({ ...S, voix: !S.voix }); }}>Annonces</button>
     </header>
@@ -1502,11 +1663,12 @@ function Jeu({ partie, majPartie, S, setS, quitter, rejouer }) {
         {mode === 'cible' && <Cible onLancer={d => lancer(d)} points={dern} dernier vise={G.cat !== 'jeu' || !['x01','countup','knock'].includes(partie.game) ? G.aim(g, g.P[g.cur]) : null} />}
         {mode === 'clavier' && <Clavier onLancer={lancer} />}
         {mode === 'total' && <Total onTotal={total} erreur={err} />}
-        {mode === 'cam' && <Camera grand={grand} onActif={setCamOn} onGrand={() => setPe(true)} api={camApi} onLancer={lancer} onRemplacer={d => { annuler(true); lancer(d, true); }} onRetrait={() => pousser('N')} tour={tourKey} nb={g.turn.length} points={dern} seuil={S.sens} robot={!!robot} suivant={g.P.length > 1 ? g.P[g.cur].name : ''} />}
+        {mode === 'cam' && <Camera grand={grand} onActif={setCamOn} onGrand={() => setPe(true)} api={camApi} onLancer={lancer} onRemplacer={d => { annuler(true); lancer(d, true); }} onRetrait={() => pousser('N')} tour={tourKey} nb={g.turn.length} points={dern} seuil={S.sens} prud={S.prud} robot={!!robot} suivant={g.P.length > 1 ? g.P[g.cur].name : ''} />}
       </div>
       <p className="ligne" role="status">{micro.etat === 'refus' ? 'Micro refusé : autorisez-le dans les réglages du navigateur.' : micro.etat === 'non' ? 'La reconnaissance vocale n’existe pas dans ce navigateur (Chrome ou Safari conseillé).' : micro.etat === 'on' ? (micro.entendu ? `Entendu : ${micro.entendu}` : mode === 'cam' ? 'Dites « annule », « corrige triple 20 », « raté », « suivant », « score », « aide »…' : 'Dites « triple 20 », « raté », « annule », « suivant », « score », « aide »…') : g.last && !g.turn.length ? `${g.P[g.last.i].name} : ${g.last.text}` : err && mode !== 'total' ? err : ' '}</p>
       <div className="acts">{grand && <button onClick={() => setPe(false)}>Réduire</button>}<button onClick={annuler} disabled={!partie.ev}>Annuler</button><button onClick={() => lancer({ s: 0, m: 0 })} disabled={!!robot}>Raté</button><button onClick={() => pousser('N')} disabled={!!robot}>Suivant</button></div>
     </div>
+    {regles && <Regles id={partie.game} fermer={() => setRegles(false)} />}
     {aide && <div className="fin" role="dialog" aria-modal="true" aria-label="Commandes vocales"><div><h2>Commandes vocales</h2><Commandes /><button className="pr" onClick={() => setAide(false)}>Fermer</button></div></div>}
     {g.over && !vu && <div className="fin" role="dialog" aria-modal="true" aria-label="Partie terminée"><div>
       <p>{gameTitle(partie)}</p>
@@ -1517,7 +1679,15 @@ function Jeu({ partie, majPartie, S, setS, quitter, rejouer }) {
   </div>;
 }
 
-const Commandes = () => <table className="res cmd"><tbody>{[['Annule', 'enlève la dernière fléchette'], ['Annule la volée', 'enlève toute la volée'], ['Corrige triple 20', 'remplace la dernière fléchette'], ['Ajoute double 16', 'ajoute une fléchette non vue'], ['Raté', 'compte une fléchette à zéro'], ['Suivant', 'passe au joueur suivant'], ['Score', 'relit tous les scores : « répète », « quel est le score »'], ['À qui le tour', 'dit qui joue'], ['Finition', 'dit quoi viser'], ['Plein écran / Réduire', 'agrandit ou réduit l’image de la cible'], ['Cible vide', 'remet la caméra à zéro'], ['Refaire le réglage', 'relance l’assistant caméra'], ['Oui / Non', 'répond à l’assistant caméra'], ['Silence / Active les annonces', 'coupe ou remet la voix'], ['Annonces en anglais / en français', 'change d’annonceur'], ['Revanche', 'rejoue, une fois la partie finie'], ['Quitter la partie', 'garde la partie et sort'], ['Coupe le micro', 'arrête l’écoute']].map(([a, b]) => <tr key={a}><th>{a}</th><td>{b}</td></tr>)}</tbody></table>;
+function Regles({ id, fermer }) {
+  const [k, setK] = useState(id || 'bases'), R = REGLES[k], ref = useRef(null);
+  useEffect(() => { ref.current && ref.current.focus(); const f = e => e.key === 'Escape' && fermer(); window.addEventListener('keydown', f); return () => window.removeEventListener('keydown', f); }, []);
+  return <div className="fin" role="dialog" aria-modal="true" aria-label="Règles des jeux"><div className="regles">
+    <div className="rt"><select id="regle" value={k} onChange={e => setK(e.target.value)} aria-label="Choisir un jeu"><option value="bases">Les bases</option>{CATS.map(([c, t]) => <optgroup key={c} label={t}>{Object.keys(GAMES).filter(x => GAMES[x].cat === c).map(x => <option key={x} value={x}>{GAMES[x].n}</option>)}</optgroup>)}</select><button ref={ref} className="pr" onClick={fermer}>Fermer</button></div>
+    <div className="rc" key={k}><h2>{R.n || GAMES[k].n}</h2><p className="but">{R.b}</p><ul>{R.d.map((t, i) => <li key={i}>{t}</li>)}</ul><p><b>Bon à savoir :</b> {R.a}</p></div>
+  </div></div>;
+}
+const Commandes = () => <table className="res cmd"><tbody>{[['Annule', 'enlève la dernière fléchette'], ['Annule la volée', 'enlève toute la volée'], ['Corrige triple 20', 'remplace la dernière fléchette'], ['Ajoute double 16', 'ajoute une fléchette non vue'], ['Raté', 'compte une fléchette à zéro'], ['Suivant', 'passe au joueur suivant'], ['Score', 'relit tous les scores : « répète », « quel est le score »'], ['À qui le tour', 'dit qui joue'], ['Finition', 'dit quoi viser'], ['Plein écran / Réduire', 'agrandit ou réduit l’image de la cible'], ['Pause / Reprends', 'arrête ou relance la détection'], ['Cible vide', 'remet la caméra à zéro'], ['Refaire le réglage', 'relance l’assistant caméra'], ['Oui / Non', 'répond à l’assistant caméra'], ['Silence / Active les annonces', 'coupe ou remet la voix'], ['Annonces en anglais / en français', 'change d’annonceur'], ['Revanche', 'rejoue, une fois la partie finie'], ['Règles', 'affiche les règles du jeu en cours'], ['Quitter la partie', 'garde la partie et sort'], ['Coupe le micro', 'arrête l’écoute']].map(([a, b]) => <tr key={a}><th>{a}</th><td>{b}</td></tr>)}</tbody></table>;
 function Resultats({ g }) {
   const id = g.c.game, X = id === 'x01', ordre = g.P.map((p, i) => [p, i]).sort((a, b) => (b[1] === g.winner) - (a[1] === g.winner) || g.G.rank(b[0], g) - g.G.rank(a[0], g));
   const cols = X ? [['Reste', p => p.sc], ['Moyenne', avg], ['Finitions', p => `${p.coHit}/${p.coTry}`], ['Top volée', p => Math.max(0, ...p.visits)]] : id === 'cricket' ? [['Points', p => p.sc], ['Touches/tour', p => (p.darts ? p.marks / p.darts * 3 : 0).toFixed(2).replace('.', ',')], ['Fléch.', p => p.darts]] : [['Résultat', p => g.G.big(p, g)], ['Fléch.', p => p.darts]];
@@ -1529,7 +1699,7 @@ function Resultats({ g }) {
 const CATS = [['jeu', 'Jeux'], ['entrainement', 'Entraînement'], ['precision', 'Précision']];
 const defauts = id => { const o = {}; GAMES[id].o.forEach(q => o[q.k] = q.d); return { ...o, ...LS.get('opt.' + id, {}) }; };
 function Accueil({ parties, lancerPartie, reprendre }) {
-  const [id, setId] = useState(() => LS.get('jeu', 'x01')), G = GAMES[id], [o, setO] = useState(() => defauts(id)), [js, setJs] = useState(() => LS.get('table', [])), [nom, setNom] = useState(''), [hc, setHc] = useState({}), [err, setErr] = useState('');
+  const [id, setId] = useState(() => LS.get('jeu', 'x01')), G = GAMES[id], [o, setO] = useState(() => defauts(id)), [js, setJs] = useState(() => LS.get('table', [])), [nom, setNom] = useState(''), [hc, setHc] = useState({}), [regles, setRegles] = useState(null), [err, setErr] = useState('');
   const connus = useMemo(() => { const m = new Map(); [...parties].sort((a, b) => b.te - a.te).forEach(c => c.players.forEach(p => { if (!p.bot && !m.has(p.name.toLowerCase())) m.set(p.name.toLowerCase(), p.name); })); return [...m.values()].slice(0, 16); }, [parties]);
   const garde = a => { setJs(a); LS.set('table', a); setErr(''); };
   const choisir = k => { setId(k); setO(defauts(k)); LS.set('jeu', k); setErr(''); };
@@ -1554,8 +1724,8 @@ function Accueil({ parties, lancerPartie, reprendre }) {
       <ol className="liste">{js.map((p, i) => <li key={p.name}><b>{p.name}</b>{id === 'x01' && !!o.hc && <input type="number" inputMode="numeric" aria-label={'Départ de ' + p.name} value={hc[p.name] ?? o.start} onChange={e => setHc({ ...hc, [p.name]: e.target.value })} />}<button aria-label={'Monter ' + p.name} disabled={!i} onClick={() => bouge(i, -1)}>↑</button><button aria-label={'Descendre ' + p.name} disabled={i === js.length - 1} onClick={() => bouge(i, 1)}>↓</button><button onClick={() => garde(js.filter((_, k) => k !== i))}>Retirer</button></li>)}</ol>
       <div className="puces">{connus.filter(n => !js.some(p => p.name.toLowerCase() === n.toLowerCase())).map(n => <button key={n} onClick={() => ajoute(n)}>+ {n}</button>)}{BOTS.filter(b => !js.some(p => p.name === b[0])).map(b => <button key={b[0]} className="bot" onClick={() => ajoute(b[0], b[1])}>+ {b[0]}</button>)}{js.length > 1 && <button onClick={() => garde(shuffle(js))}>Tirer l’ordre au sort</button>}</div>
     </section>
-    <section className="choix">{CATS.map(([c, t]) => <div key={c}><h2>{t}</h2><div className="jeux">{Object.keys(GAMES).filter(k => GAMES[k].cat === c).map(k => <button key={k} className={k === id ? 'on' : ''} aria-pressed={k === id} onClick={() => choisir(k)}>{GAMES[k].n}</button>)}</div></div>)}</section>
-    <section className="opts"><h2>{G.n}</h2><p>{G.d}</p>
+    <section className="choix"><button className="tr" onClick={() => setRegles(id)}>Aide : règles des jeux</button>{CATS.map(([c, t]) => <div key={c}><h2>{t}</h2><div className="jeux">{Object.keys(GAMES).filter(k => GAMES[k].cat === c).map(k => <button key={k} className={k === id ? 'on' : ''} aria-pressed={k === id} onClick={() => choisir(k)}>{GAMES[k].n}</button>)}</div></div>)}</section>
+    <section className="opts"><h2>{G.n}</h2><p>{G.d}</p><div className="puces rb"><button onClick={() => setRegles(id)}>Règles du jeu</button><button onClick={() => setRegles('bases')}>Les bases des fléchettes</button></div>{regles && <Regles id={regles} fermer={() => setRegles(null)} />}
       {G.o.map(q => <fieldset key={q.k}><legend>{q.l}</legend><div className="seg">{q.c.map(([v, l]) => <button key={v} className={o[q.k] === v ? 'on' : ''} aria-pressed={o[q.k] === v} onClick={() => opt(q.k, v)}>{l}</button>)}{q.num && <input type="number" inputMode="numeric" aria-label="Autre score" value={o[q.k]} onChange={e => opt(q.k, +e.target.value)} />}</div></fieldset>)}
       <button className="pr grand" onClick={go}>Lancer la partie</button><p className="err" role="alert">{err}</p></section>
   </main>;
@@ -1634,7 +1804,7 @@ function Reglages({ S, setS, parties, importer, sync, synchro }) {
       <label>Vitesse<input id="debit" type="range" min=".7" max="1.5" step=".05" value={S.debit} onChange={e => u('debit', +e.target.value)} /></label>
       <button onClick={() => { Voix.S = S; S.style === 'en' ? Voix.ditEn([{ t: 'One hundred and eighty!', r: .68, p: .8 }, { t: 'You require 40.', r: .95 }, { t: 'Game shot, and the match!', r: .8, p: .85 }], true) : Voix.dit('Joueur 1, cent quarante, reste 361. Joueur 2, à toi.', true); }}>Écouter un exemple</button></section>
     <section><h2>Commandes vocales</h2><p>Touchez « Micro » une fois pendant une partie : il se rallumera tout seul aux suivantes. Quand la caméra compte, un numéro seul est ignoré, pour que vos conversations ne changent pas le score.</p><Commandes /></section>
-    <section><h2>Caméra</h2><label>Sensibilité de la détection<input id="thr" type="range" min="14" max="50" step="2" value={64 - S.sens} onChange={e => u('sens', 64 - e.target.value)} /></label><p>Augmentez si des fléchettes ne sont pas vues ; baissez si des ombres comptent comme des fléchettes.</p></section>
+    <section><h2>Caméra</h2><fieldset><legend>Confirmation avant de compter une fléchette</legend><div className="seg">{[[0, 'Rapide'], [1, 'Normale'], [2, 'Prudente']].map(([k, l]) => <button key={k} className={(S.prud ?? 1) === k ? 'on' : ''} aria-pressed={(S.prud ?? 1) === k} onClick={() => u('prud', k)}>{l}</button>)}</div></fieldset><label>Sensibilité de la détection<input id="thr" type="range" min="14" max="50" step="2" value={64 - S.sens} onChange={e => u('sens', 64 - e.target.value)} /></label><p>Augmentez si des fléchettes ne sont pas vues ; baissez si des ombres comptent comme des fléchettes.</p></section>
     <section><h2>Google Sheets</h2><p>Collez l’adresse de déploiement de l’Apps Script pour partager les parties entre appareils. Sans elle, tout reste sur cet appareil.</p>
       <label>Adresse de l’application web<input id="url" type="url" value={S.url} onChange={e => u('url', e.target.value.trim())} placeholder="https://script.google.com/macros/s/…/exec" /></label>
       <label>Code d’accès<input id="code" value={S.code} onChange={e => u('code', e.target.value.trim())} autoComplete="off" placeholder="Celui de la ligne CODE du script" /></label>

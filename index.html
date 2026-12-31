@@ -84,6 +84,7 @@ fieldset{border:0;padding:0;margin:0 0 18px}legend{padding:0;margin-bottom:8px;c
 .barres{height:150px;display:flex;align-items:flex-end;gap:4px;margin:30px 0 26px}.barres i{flex:1;background:var(--dou);border-radius:3px 3px 0 0;position:relative;font-style:normal}.barres i:last-child{background:var(--rou)}.barres b{position:absolute;bottom:100%;right:0;font-size:14px}
 .reg section{margin-bottom:34px;max-width:680px}.reg label{display:block;margin-bottom:14px}.reg label>input:not([type=checkbox]),.reg select{margin-top:6px;display:block}.reg .case{display:flex;gap:12px;align-items:center;min-height:44px;margin:0}.case input{width:24px;height:24px;min-height:0;accent-color:var(--rou);flex:none}.reg .btn{display:inline-flex;align-items:center;margin:0;position:relative}.btn input{position:absolute;inset:0;opacity:0;min-height:0;height:100%;margin:0!important}
 .charge{display:grid;place-items:center;height:100%;font-size:22px;padding:20px;text-align:center}
+.cmd td{text-align:left;font-weight:500}.cmd th{width:42%}.fin .cmd{font-size:14px}
 </style></head><body>
 <div id="app"><p class="charge">Préparation de la cible…</p></div>
 <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js" crossorigin></script>
@@ -466,13 +467,32 @@ function replay(c) { const g = newState(c); for (const e of evs(c)) step(g, e); 
 const evs = c => c.ev ? c.ev.split(' ') : [];
 
 /* ---------- reconnaissance des scores dits en français ---------- */
+/* Phrases reconnues comme commandes (texte sans accents, entouré d'espaces) */
+const PHRASES = [
+  [/ (annule|annuler|efface|effacer) (toute )?(la |ma |cette )?(volee|tour)(?= )/g, 'volee'],
+  [/ joueur precedent(?= )/g, 'u'], [/ joueur suivant(?= )/g, 'n'],
+  [/ (arrete|arreter|coupe|couper|stop|ferme) (le |les )?micro(?= )/g, 'micro'],
+  [/ (coupe|couper|arrete|arreter|stop) (les )?annonces(?= )| (silence|muet|tais toi)(?= )/g, 'muet'],
+  [/ (remets|remettre|active|activer|reprends) (les )?annonces(?= )/g, 'parle'],
+  [/ (la )?cible (est )?(vide|libre)(?= )/g, 'vide'],
+  [/ (refaire|refais|recommence|recommencer) (le )?(reglage|cadrage)(?= )/g, 'regler'],
+  [/ (ouvre |ouvrir |active |activer |mets )(la )?camera(?= )/g, 'cam'], [/ (montre|affiche|ouvre|ouvrir) (la )?cible(?= )/g, 'cible'], [/ (montre|affiche|ouvre|ouvrir) (le )?clavier(?= )/g, 'clavier'],
+  [/ (repete|repeter|redis|quel est le score|quels sont les scores|le score|les scores)(?= )/g, 'score'],
+  [/ (a qui le tour|a qui|c est a qui|qui joue)(?= )/g, 'qui'],
+  [/ (finition|conseil|que viser|je vise quoi|quoi viser)(?= )/g, 'conseil'],
+  [/ (revanche|rejouer|nouvelle partie|on rejoue)(?= )/g, 'revanche'],
+  [/ (quitte|quitter|ferme|arrete|arreter) (la partie|le jeu)(?= )/g, 'quitter'],
+  [/ (aide|commandes)(?= )/g, 'aide'],
+  [/ (c est |oui c est )?(faux|pas bon)(?= )| non(?= )/g, 'non'], [/ (oui )?(c est )?(juste|bon|correct|exact)(?= )| (oui|continuer|continue|ok)(?= )/g, 'oui']
+];
 const UNITS = {zero:0, un:1, une:1, deux:2, trois:3, quatre:4, cinq:5, six:6, sis:6, sept:7, set:7, cette:7, huit:8, neuf:9, dix:10, onze:11, douze:12, treize:13, quatorze:14, quinze:15, seize:16};
 const TENS = {vingt:20, vingts:20, vin:20, vint:20, trente:30, quarante:40, cinquante:50, soixante:60};
 function parseSpeech(txt, allowTotal) {
   let t = ' ' + txt.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ') + ' ';
-  t = t.replace(/ joueur suivant /g, ' suivant ').replace(/ (hors cible|a cote) /g, ' rate ').replace(/ (plein centre|centre plein|bullseye|bull s eye|double (bulle|bulles|bull|boule|centre)) /g, ' DBULL ')
+  t = t.replace(/ (hors cible|a cote) /g, ' rate ').replace(/ (plein centre|centre plein|bullseye|bull s eye|double (bulle|bulles|bull|boule|centre)) /g, ' DBULL ')
     .replace(/ (simple |demi )?(bulle|bulles|bull|boule|centre) /g, ' SBULL ').replace(/ ([tds]) ?(\d+)(?= )/g, (m, a, b) => ` ${({t:'triple', d:'double', s:'simple'})[a]} ${b}`);
-  const w = t.trim().split(' '), k = [];
+  for (const [re, mot] of PHRASES) t = t.replace(re, ` #${mot} `);
+  const w = t.trim().split(/ +/), k = [];
   // regrouper les nombres écrits en lettres
   for (let i = 0; i < w.length;) {
     if (/^\d+$/.test(w[i])) { k.push(+w[i++]); continue; }
@@ -492,9 +512,10 @@ function parseSpeech(txt, allowTotal) {
     else if (w[i] in UNITS) { r = UNITS[w[i]]; i++; }
     k.push(v + r);
   }
-  const out = []; let m = 0, tot = false;
-  const dart = (s, x) => out.push({k:'d', d: s ? {s, m:x} : {s:0, m:0}});
+  const out = []; let m = 0, tot = false, rem = null;
+  const dart = (s, x) => { out.push({k: rem || 'd', d: s ? {s, m:x} : {s:0, m:0}}); rem = null; };
   for (const a of k) {
+    if (typeof a === 'string' && a[0] === '#') { const n = a.slice(1); out.push(n === 'u' || n === 'n' ? {k:n} : {k:'x', x:n}); m = 0; continue; }
     if (typeof a === 'number') {
       if (tot) { if (a <= 180) out.push({k:'v', v:a}); }
       else if (m) { if (a >= 1 && a <= 20) dart(a, m); else if (a === 25 && m < 3) dart(25, m); }
@@ -511,9 +532,13 @@ function parseSpeech(txt, allowTotal) {
     else if (a === 'SBULL') { dart(25, m === 2 ? 2 : 1); m = 0; }
     else if (/^(total|score|volee)$/.test(a)) tot = true;
     else if (/^(rate|ratee|manque|manquee|rien|loupe|dehors)$/.test(a)) dart(0, 0);
-    else if (/^(annule|annuler|annulez|correction|corriger|corrige|retour)$/.test(a)) out.push({k:'u'});
+    else if (/^(correction|corriger|corrige|remplace|remplacer)$/.test(a)) rem = 'r';
+    else if (/^(ajoute|ajouter|compte)$/.test(a)) rem = 'a';
+    else if (/^(annule|annuler|annulez|efface|effacer)$/.test(a)) out.push({k:'u'});
     else if (/^(suivant|suivante|termine|valide|valider)$/.test(a)) out.push({k:'n'});
   }
+  if (rem === 'r') out.push({k:'u'});
+  if (tot) out.push({k:'x', x:'score'});
   return out;
 }
 const IMPOSSIBLE = [163,166,169,172,173,175,176,178,179];
@@ -713,10 +738,10 @@ function findDart(ref, cur, w, h, H, roi, thr = 24, A, B) {
 /* ================= recherche automatique de la cible ================= */
 /* Canaux lissés : teinte rouge(+)/vert(-) et luminosité */
 function canaux(rgba, w, h) {
-  const n = w * h, c = new Float32Array(n), l = new Float32Array(n), C = new Float32Array(n), Lm = new Float32Array(n);
-  for (let i = 0, j = 0; i < n; i++, j += 4) { const R = rgba[j], G = rgba[j+1], B = rgba[j+2], v = (R - G) / (R + G + B + 30); c[i] = v > 0 ? Math.min(1, v / .22) : Math.max(-1, v / .11); l[i] = (R * 77 + G * 150 + B * 29) / 256; }
-  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; C[i] = (c[i]*4 + (c[i-1]+c[i+1]+c[i-w]+c[i+w])*2 + c[i-w-1]+c[i-w+1]+c[i+w-1]+c[i+w+1]) / 16; Lm[i] = (l[i]*4 + (l[i-1]+l[i+1]+l[i-w]+l[i+w])*2 + l[i-w-1]+l[i-w+1]+l[i+w-1]+l[i+w+1]) / 16; }
-  return {C, L:Lm, w, h};
+  const n = w * h, c = new Float32Array(n), l = new Float32Array(n), C = new Float32Array(n), Lm = new Float32Array(n), t = new Float32Array(n), u = new Float32Array(n), T = new Float32Array(n), U = new Float32Array(n), V = new Float32Array(n);
+  for (let i = 0, j = 0; i < n; i++, j += 4) { const R = rgba[j], G = rgba[j+1], B = rgba[j+2], s = R + G + B + 60; t[i] = 200 * (R - G) / s; u[i] = 200 * (B - (R + G) / 2) / s; V[i] = Math.max(R, G, B); const v = (R - G) / (R + G + B + 30); c[i] = v > 0 ? Math.min(1, v / .22) : Math.max(-1, v / .11); l[i] = (R * 77 + G * 150 + B * 29) / 256; }
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; C[i] = (c[i]*4 + (c[i-1]+c[i+1]+c[i-w]+c[i+w])*2 + c[i-w-1]+c[i-w+1]+c[i+w-1]+c[i+w+1]) / 16; Lm[i] = (l[i]*4 + (l[i-1]+l[i+1]+l[i-w]+l[i+w])*2 + l[i-w-1]+l[i-w+1]+l[i+w-1]+l[i+w+1]) / 16; T[i] = (t[i]*4 + (t[i-1]+t[i+1]+t[i-w]+t[i+w])*2 + t[i-w-1]+t[i-w+1]+t[i+w-1]+t[i+w+1]) / 16; U[i] = (u[i]*4 + (u[i-1]+u[i+1]+u[i-w]+u[i+w])*2 + u[i-w-1]+u[i-w+1]+u[i+w-1]+u[i+w+1]) / 16; }
+  return {C, L:Lm, T, U, V, w, h};
 }
 /* Points témoins : anneaux colorés, leurs abords, et secteurs clairs/sombres */
 const TEM = [];
@@ -735,6 +760,7 @@ for (let i = 0; i < 20; i++) { const e = i % 2 ? -1 : 1;
     for (const r of [60, 85, 125, 145]) TEMF.push([s * r, k * r, 2, -e]); } }
 /* Accord entre l'image et une cible posée en pts (4 repères en pixels) : 1 = parfait, 0 = rien à voir */
 function accord(K, pts, tem = TEM) {
+  if (tem.r) return accordG(K, pts, tem);
   const H = homography(MARKS, pts); if (!H) return -1;
   const {C, L, w, h} = K; let a = 0, b = 0, na = 0, nb = 0, s0 = 0, s1 = 0, s2 = 0, sx = 0, nl = 0;
   for (const [x, y, t, e] of tem) {
@@ -763,7 +789,7 @@ function affiner(K, pts, pas = 8, tem = TEM) {
   return {pts:P, q};
 }
 /* Calage final, à pleine définition */
-function caler(K, pts) { const r = affiner(K, pts, 2, TEMF); return {pts:r.pts, q:accord(K, r.pts)}; }
+function caler(K, pts, mod) { const std = !mod || mod === CLASSIQUE || !mod.gen, r = affiner(K, pts, 2, std ? TEMF : mod); return {pts:r.pts, q:accord(K, r.pts, std ? TEM : mod)}; }
 /* Ellipse du bord extérieur : renvoie centre et matrice cercle unité → ellipse */
 function ellipse(pts) {
   let S = pts;
@@ -788,22 +814,92 @@ function ellipse(pts) {
 /* Cherche la cible dans l'image, sans aide. Renvoie {pts, q} ou null */
 function chercherCible(K) {
   let b = null;
-  for (const n of [.45, .27, .7]) { const r = chercherNiveau(K, n); if (r && (!b || r.q > b.q)) b = r; if (b && b.q > .75) break; }
-  return b;
+  const {C, w, h} = K, n = w * h, m = new Uint8Array(n);
+  for (const niv of [.45, .27, .7]) {
+    for (let i = 0; i < n; i++) m[i] = C[i] > niv || C[i] < -niv * .9 ? 1 : 0;
+    const r = chercherMasque(K, m, [TEM], [1, 170 / 107]); if (r && (!b || r.q > b.q)) b = r; if (b && b.q > .75) return anneaux(K, b);
+  }
+  // autres couleurs : on ne suppose plus que l'alternance des secteurs et les deux anneaux
+  let g = null;
+  const essai = ech => { const r = chercherMasque(K, m, MODELES, ech); if (r && (!g || r.q > g.q)) g = r; return g && g.q > .72; };
+  const V = K.V, hist = new Uint32Array(256); for (let i = 0; i < n; i += 3) hist[V[i] | 0]++;
+  const seuil = otsu(hist);
+  for (const f of [1, .75, 1.25]) { for (let i = 0; i < n; i++) m[i] = V[i] > seuil * f ? 1 : 0; if (essai([1])) break; }
+  if (!g || g.q <= .72) for (const [ch, sg] of [['U', 1], ['T', 1], ['T', -1], ['U', -1]]) { // une teinte dominante : bleu, rouge, vert, jaune
+    const X = K[ch]; for (let i = 0; i < n; i++) m[i] = X[i] * sg > 22 ? 1 : 0; if (essai([1, 1.06, 1.65])) break; }
+  if (!g || (b && b.q > .4 && g.q < .5)) return b && {...b, mod:CLASSIQUE};
+  // mesurer les anneaux de cette cible, puis recaler
+  let mod = g.mod, r = g;
+  for (let k = 0; k < 2; k++) { const m2 = mesurer(K, r.pts); if (!m2) break; m2.gen = true; const z = affiner(K, r.pts, 2, m2); if (z.q < r.q - .08) break; r = z; mod = m2; }
+  return {pts:r.pts, q:r.q, mod:{r:mod.r, gen:true}};
 }
-function chercherNiveau(K, niv) {
-  const {C, w, h} = K, m = new Uint8Array(w * h), vu = new Uint8Array(w * h), comps = [];
-  for (let i = 0; i < m.length; i++) m[i] = C[i] > niv || C[i] < -niv * .9 ? 1 : 0;
+/* Couleurs classiques, mais les anneaux peuvent être plus larges (cibles électroniques) */
+function anneaux(K, b) {
+  const m = mesurer(K, b.pts); if (!m || !m.r.some((v, i) => i && Math.abs(v - CLASSIQUE.r[i]) > 3.2)) return {pts:b.pts, q:b.q, mod:CLASSIQUE};
+  m.gen = true; const z = affiner(K, b.pts, 2, m), m2 = mesurer(K, z.pts); return z.q > .5 ? {pts:z.pts, q:z.q, mod:{r:(m2 || m).r, gen:true}} : {pts:b.pts, q:b.q, mod:CLASSIQUE};
+}
+function otsu(H) { let n = 0, s = 0, b = 0, w = 0, best = 0, t = 90; H.forEach((v, i) => { n += v; s += v * i; }); for (let i = 0; i < 256; i++) { w += H[i]; b += i * H[i]; if (!w || w === n) continue; const d = b / w - (s - b) / (n - w), v = w * (n - w) * d * d; if (v > best) { best = v; t = i; } } return t; }
+
+/* ---------- modèle général : rayons relatifs au bord extérieur (170) ---------- */
+const CLASSIQUE = {r:[6.35, 15.9, 99, 107, 162]};
+const ELECTRO = {r:[7.5, 18, 95, 107, 157]};
+const MODELES = [ELECTRO, CLASSIQUE];
+function echant(M) {
+  if (M.e) return M.e;
+  const [, b1, t1, t2, d1] = M.r, e = [], mil = (a, b, k) => a + (b - a) * k;
+  const Z = [[mil(b1, t1, .3), mil(b1, t1, .55), mil(b1, t1, .82)], [mil(t2, d1, .18), mil(t2, d1, .5), mil(t2, d1, .82)], [mil(t1, t2, .3), mil(t1, t2, .7)], [mil(d1, 170, .3), mil(d1, 170, .7)], [176, 181]];
+  for (let i = 0; i < 20; i++) for (const o of [-6, -3, 0, 3, 6]) { const a = (i * 18 + o) * Math.PI / 180, s = Math.sin(a), k = -Math.cos(a); Z.forEach((R, z) => R.forEach(r => e.push([s * r, k * r, z * 2 + i % 2]))); }
+  Object.defineProperty(M, 'e', {value:e, enumerable:false}); return e;
+}
+/* Accord sans connaître les couleurs : les secteurs doivent alterner nettement, et les anneaux se détacher */
+function accordG(K, pts, M) {
+  const H = homography(MARKS, pts); if (!H) return -1;
+  const {L, T, U, w, h} = K, S = new Float64Array(70), E = echant(M); let hors = 0;
+  for (const [x, y, z] of E) {
+    const q = H[6] * x + H[7] * y + 1, X = (H[0] * x + H[1] * y + H[2]) / q, Y = (H[3] * x + H[4] * y + H[5]) / q;
+    if (!(q > 0) || X < 1 || Y < 1 || X >= w - 2 || Y >= h - 2) { if (z < 8) hors++; continue; }
+    const i = (Y | 0) * w + (X | 0), fx = X - (X | 0), fy = Y - (Y | 0), a = (1-fx)*(1-fy), b = fx*(1-fy), c = (1-fx)*fy, d = fx*fy, o = z * 7;
+    const l = (L[i]*a + L[i+1]*b + L[i+w]*c + L[i+w+1]*d) * .6, t = T[i]*a + T[i+1]*b + T[i+w]*c + T[i+w+1]*d, u = U[i]*a + U[i+1]*b + U[i+w]*c + U[i+w+1]*d;
+    S[o]++; S[o+1] += l; S[o+2] += l*l; S[o+3] += t; S[o+4] += t*t; S[o+5] += u; S[o+6] += u*u;
+  }
+  const sep = (a, b) => { a *= 7; b *= 7; const n = S[a], m = S[b]; if (n < 20 || m < 20) return 0; let d = 0, v = 0; for (const k of [1, 3, 5]) { const p = S[a+k]/n, q = S[b+k]/m; d += (p-q)**2; v += Math.max(0, S[a+k+1]/n - p*p) + Math.max(0, S[b+k+1]/m - q*q); } return d / (d + 2 * v + 60); };
+  const q = .2 * sep(0, 1) + .25 * sep(2, 3) + .12 * sep(4, 5) + .13 * sep(6, 7) + .05 * (sep(4, 0) + sep(5, 1) + sep(6, 2) + sep(7, 3)) + .05 * (sep(6, 8) + sep(7, 9));
+  const l20 = S[1]/(S[0]||1) + S[15]/(S[14]||1), lv = S[8]/(S[7]||1) + S[22]/(S[21]||1); // le 20 est presque toujours sur un secteur foncé
+  return q - hors / E.length - (l20 > lv ? .12 : 0);
+}
+/* Rayons des anneaux et du centre, lus sur l'image redressée */
+function mesurer(K, pts) {
+  const H = homography(MARKS, pts), {L, T, U, w, h} = K; if (!H) return null;
+  const P = [], N = 187;
+  for (let r = 0; r < N; r++) { const m = [0,0,0,0,0,0]; let n = 0; for (let i = 0; i < 20; i++) for (const o of [-5, -2.5, 0, 2.5, 5]) { const a = (i*18+o)*Math.PI/180, q = proj(H, r*Math.sin(a), -r*Math.cos(a)), x = Math.round(q[0]), y = Math.round(q[1]); if (x < 0 || y < 0 || x >= w || y >= h) continue; const j = y*w+x, k = i%2*3; m[k] += L[j]*.6; m[k+1] += T[j]; m[k+2] += U[j]; n++; } P.push(m.map(v => v * 2 / (n || 1))); }
+  const moy = (a, b) => P.slice(a, b).reduce((s, p) => s.map((v, i) => v + p[i]/(b-a)), [0,0,0,0,0,0]), dist = (p, q) => Math.sqrt(p.reduce((s, v, i) => s + (v-q[i])**2, 0));
+  const sI = moy(40, 80), sO = moy(122, 146), D = P.map((p, r) => dist(p, r < 103 ? sI : sO));
+  const front = (a, b, pas, ref) => { for (let r = a; r !== b; r += pas) if (D[r] > ref && D[r+pas] > ref) return r - pas * .5; return null; };
+  const pT = Math.max(...D.slice(92, 114)) * .5, pD = Math.max(...D.slice(150, 169)) * .5, t1 = front(78, 112, 1, pT), t2 = front(126, 96, -1, pT), d1 = front(138, 169, 1, pD);
+  if (t1 == null || t2 == null || d1 == null || t2 - t1 < 4 || t2 - t1 > 26 || 170 - d1 < 4 || 170 - d1 > 28) return null;
+  const pB = Math.max(...D.slice(0, 22)) * .5; let b1 = front(34, 6, -1, pB) || 16;
+  const c0 = moy(0, 3), ann = moy(Math.max(4, Math.round(b1 * .72)), Math.max(5, Math.round(b1 * .9))), dC = dist(c0, ann); let b2 = b1 * .42; if (dC > 14) for (let r = 2; r < b1; r++) if (dist(P[r], c0) > dC * .5) { b2 = r - .5; break; }
+  return {r:[b2, b1, t1, t2, d1].map(v => Math.round(v * 10) / 10)};
+}
+/* Position sur cette cible → position équivalente sur une cible standard (mêmes zones, en mm) */
+function normer(p, M) {
+  const r = Math.hypot(p.x, p.y), A = [0, ...M.r, 170], B = [0, ...CLASSIQUE.r, 170]; if (r >= 170 || !r) return p;
+  let k = 0; while (r > A[k+1]) k++; const z = (B[k] + (r - A[k]) / (A[k+1] - A[k]) * (B[k+1] - B[k])) / r; return {...p, x:p.x * z, y:p.y * z};
+}
+function denormer(x, y, M) { const r = Math.hypot(x, y), B = [0, ...M.r, 170], A = [0, ...CLASSIQUE.r, 170]; if (r >= 170 || !r) return [x, y]; let k = 0; while (r > A[k+1]) k++; const z = (B[k] + (r - A[k]) / (A[k+1] - A[k]) * (B[k+1] - B[k])) / r; return [x * z, y * z]; }
+
+function chercherMasque(K, m, modeles, echelles) {
+  const {w, h} = K, vu = new Uint8Array(w * h), comps = [];
   for (let s = 0; s < m.length; s++) {
     if (!m[s] || vu[s]) continue;
     const q = [s]; vu[s] = 1; let x0 = w, x1 = 0, y0 = h, y1 = 0;
-    for (let k = 0; k < q.length; k++) { const x = q[k] % w, y = (q[k] / w) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    for (let k = 0; k < q.length; k++) { const x = q[k] % w, y = (q[k] / w) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
       for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) { const X = x+dx, Y = y+dy; if (X < 0 || Y < 0 || X >= w || Y >= h) continue; const j = Y*w+X; if (m[j] && !vu[j]) { vu[j] = 1; q.push(j); } } }
-    if (x1 - x0 > w * .15 && y1 - y0 > h * .15) comps.push({q, a:(x1-x0)*(y1-y0), cx:(x0+x1)/2, cy:(y0+y1)/2});
+    const cote = Math.min(w, h) * .13; if (x1 - x0 > cote && y1 - y0 > cote && x1 - x0 < w * .985) comps.push({q, a:(x1-x0)*(y1-y0), cx:(x0+x1)/2, cy:(y0+y1)/2});
   }
   comps.sort((a, b) => b.a - a.a);
   let best = null;
-  for (const c of comps.slice(0, 4)) {
+  for (const c of comps.slice(0, 5)) {
     const far = Array(120).fill(null), fd = Array(120).fill(0);
     for (const i of c.q) { const x = i % w + .5, y = ((i / w) | 0) + .5, d = Math.hypot(x-c.cx, y-c.cy), k = Math.floor((Math.atan2(y-c.cy, x-c.cx) / Math.PI + 1) * 60) % 120; if (d > fd[k]) { fd[k] = d; far[k] = [x, y]; } }
     const E = ellipse(far.filter(Boolean)); if (!E || E.part < .4) continue;
@@ -813,16 +909,26 @@ function chercherNiveau(K, niv) {
       const f = (x, y) => { const W = G*(vx*x+vy*y+1), X = (x*(1+g*vx*vx) + y*g*vx*vy + G*vx)/W, Y = (x*g*vx*vy + y*(1+g*vy*vy) + G*vy)/W; return [E.cx + E.A[0]*X + E.A[1]*Y, E.cy + E.A[2]*X + E.A[3]*Y]; };
       const o = f(0, 0); let ph = 0, bd = 9;
       for (let t = -90; t < 90; t += 2) { const a = t*Math.PI/180, p = f(Math.sin(a), -Math.cos(a)), z = Math.abs(Math.atan2(p[0]-o[0], -(p[1]-o[1]))); if (z < bd) { bd = z; ph = t; } }
-      for (const dt of [-12, -8, -4, 0, 4, 8, 12]) { const a = (ph+dt)*Math.PI/180, P = MARKS.map(([x, y]) => f((x*Math.cos(a)-y*Math.sin(a))/170, (x*Math.sin(a)+y*Math.cos(a))/170)); cand.push({P, q:accord(K, P)}); }
+      for (const dt of [-12, -8, -4, 0, 4, 8, 12]) { const a = (ph+dt)*Math.PI/180, P = MARKS.map(([x, y]) => f((x*Math.cos(a)-y*Math.sin(a))/170, (x*Math.sin(a)+y*Math.cos(a))/170)); for (const tem of modeles) cand.push({P, tem, q:accord(K, P, tem)}); }
     }
     cand.sort((a, b) => b.q - a.q);
     const essais = [];
-    for (const z of cand) { if (essais.length >= 14) break; if (essais.some(P => Math.max(...P.map((p, i) => Math.hypot(p[0]-z.P[i][0], p[1]-z.P[i][1]))) < w * .012)) continue; essais.push(z.P); const r = affiner(K, z.P, 6); if (!best || r.q > best.q) best = r; if (best.q > .88) break; }
-    // la zone trouvée peut être l'anneau des triples : on essaie aussi à l'échelle des doubles
-    if (best && best.q < .85) { const H = homography(MARKS, best.pts), k = 170 / 107, r = H && affiner(K, MARKS.map(([x, y]) => proj(H, x * k, y * k)), 6); if (r && r.q > best.q) best = r; }
+    for (const z of cand) { if (essais.length >= 14) break; if (essais.some(P => Math.max(...P.map((p, i) => Math.hypot(p[0]-z.P[i][0], p[1]-z.P[i][1]))) < w * .012)) continue; essais.push(z.P); const r = affiner(K, z.P, 6, z.tem); r.mod = z.tem; if (!best || r.q > best.q) best = r; if (best.q > .88) break; }
+    // la zone trouvée peut être un autre anneau que celui des doubles
+    if (best && best.q < .85) for (const k of echelles.slice(1)) { const H = homography(MARKS, best.pts), r = H && affiner(K, MARKS.map(([x, y]) => proj(H, x * k, y * k)), 6, best.mod); if (r && r.q > best.q) best = {...r, mod:best.mod}; }
     if (best && best.q > .75) break;
   }
   return best;
+}
+/* Suivi image par image : petite recherche autour de la dernière position (et du mouvement v), puis calage */
+function suivre(K, pts, mod, v = [0, 0], portee = .075) {
+  const N = Math.ceil(portee / .025);
+  const T = mod && mod.gen ? mod : TEM, w = K.w, cx = pts.reduce((a, p) => a + p[0], 0) / 4, cy = pts.reduce((a, p) => a + p[1], 0) / 4, L = [];
+  for (const [ox, oy] of v[0] || v[1] ? [[0, 0], v] : [[0, 0]]) for (let i = -N; i <= N; i++) for (let j = -N; j <= N; j++) for (const e of [.94, 1, 1.06]) {
+    const P = pts.map(p => [cx + (p[0] - cx) * e + ox + i * w * .025, cy + (p[1] - cy) * e + oy + j * w * .025]); L.push({P, q:accord(K, P, T)}); }
+  L.sort((a, b) => b.q - a.q);
+  let r = null; for (const c of L.slice(0, 3)) { const z = affiner(K, c.P, w * .016, T); if (!r || z.q > r.q) r = z; }
+  return {...r, mod};
 }
 /* Tourne les repères de n secteurs */
 function tourner(pts, n) { const H = homography(MARKS, pts), a = n * Math.PI / 10; return MARKS.map(([x, y]) => proj(H, x*Math.cos(a) - y*Math.sin(a), x*Math.sin(a) + y*Math.cos(a))); }
@@ -851,7 +957,7 @@ const Voix = {
     const u = new SpeechSynthesisUtterance(t); u.lang = 'fr-FR'; u.rate = this.S.debit;
     const v = this.liste(); u.voice = v.find(x => x.name === this.S.voixNom) || v[0] || null;
     const n = this.n = (this.n || 0) + 1;
-    const fin = () => { if (this.n === n) { this.parle = false; this.finA = Date.now(); } };
+    let fini = false; const fin = () => { if (this.n === n && !fini) { fini = true; this.parle = false; this.finA = Date.now(); } };
     this.parle = true; u.onend = u.onerror = fin; setTimeout(fin, 2500 + t.length * 110);
     this.u = u; speechSynthesis.speak(u);
   },
@@ -868,7 +974,7 @@ function useMicro(onActions, allowTotal) {
   const stop = useCallback(() => { on.current = false; setEtat('off'); try { R.current && R.current.abort(); } catch (e) {} R.current = null; }, []);
   const start = useCallback(() => {
     if (!SR) { setEtat('non'); return; }
-    on.current = true;
+    on.current = true; LS.set('micro', true);
     const android = /android/i.test(navigator.userAgent);
     const go = () => {
       if (!on.current) return;
@@ -887,14 +993,14 @@ function useMicro(onActions, allowTotal) {
           if (acts.length) cb.current(acts);
         }
       };
-      r.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || e.error === 'audio-capture') { on.current = false; setEtat('refus'); } else if (e.error === 'network') setEntendu('Reconnaissance vocale : pas de réseau'); };
+      r.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || e.error === 'audio-capture') { on.current = false; LS.set('micro', false); setEtat('refus'); } else if (e.error === 'network') setEntendu('Reconnaissance vocale : pas de réseau'); };
       r.onend = () => { if (on.current) setTimeout(go, 250); };
       try { r.start(); } catch (e) {}
     };
     go();
   }, []);
   useEffect(() => stop, []);
-  return { etat, entendu, basculer: () => on.current ? stop() : start() };
+  return { etat, entendu, basculer: () => { if (on.current) { LS.set('micro', false); stop(); } else start(); } };
 }
 
 /* ================= la cible ================= */
@@ -967,14 +1073,16 @@ const PlanPose = () => <svg viewBox="0 0 380 232" className="plan" role="img" ar
   <g transform="rotate(38 228 180)"><rect x="222" y="146" width="11" height="66" rx="4" fill="#fff" /><circle cx="233" cy="158" r="3.4" fill="#121111" /></g><path d="M176 220h84" stroke="#c4bfba" strokeWidth="5" /><path d="M214 200l-10 20" stroke="#c4bfba" strokeWidth="5" />
   <g fill="#fff" fontSize="15" fontWeight="600"><text x="10" y="76">Trajectoire des fléchettes</text><text x="326" y="26" textAnchor="end">Cible</text><text x="158" y="172" textAnchor="end">Téléphone ou</text><text x="158" y="190" textAnchor="end">tablette, incliné</text><text x="276" y="200">40 à</text><text x="276" y="218">70 cm</text></g></svg>;
 
-function Camera({ onLancer, onRemplacer, onRetrait, tour, nb, points, seuil, robot }) {
+function Camera({ api, onLancer, onRemplacer, onRetrait, tour, nb, points, seuil, robot, suivant }) {
   const vid = useRef(null), svg = useRef(null), st = useRef({}), S = st.current;
   const [etat, setEtat] = useState('off'), [etape, setEtape0] = useState('jeu'), [dim, setDim] = useState([4, 3]), [pts, setPts0] = useState(() => (LS.get('calib2', null) || {}).pts || CALIB0),
     [face, setFace] = useState(() => LS.get('face', 'environment')), [msg, setMsg0] = useState(''), [info, setInfo] = useState(null), [vuTest, setVuTest] = useState(null), [corr, setCorr] = useState(false), [ton, setTon] = useState(''), [diag, setDiag] = useState(null), [montre, setMontre] = useState(false), [cible, setCible] = useState(null);
+  const [mod, setMod0] = useState(() => (LS.get('calib2', null) || {}).mod || CLASSIQUE), setMod = m => { S.mod = m; setMod0(m); };
+  const tem = m => m && m.gen ? m : TEM, zone = (x, y, m) => { const p = normer({ x, y }, m || S.mod); return { ...hit(p.x, p.y), x: p.x, y: p.y }; };
   const setMsg = (m, t = '') => { setMsg0(m); setTon(t); };
   const setEtape = e => { S.etape = e; setEtape0(e); }, setPts = p => { S.pts = p; setPts0(p); };
-  if (!S.pts) { S.pts = pts; S.etape = 'jeu'; }
-  const live = useRef({}); live.current = { onLancer, onRetrait, nb, seuil, robot, montre };
+  if (!S.pts) { S.pts = pts; S.mod = mod; S.rot = (LS.get('calib2', null) || {}).rot || 0; S.etape = 'jeu'; }
+  const live = useRef({}); live.current = { onLancer, onRetrait, nb, seuil, robot, montre, suivant };
   const H = useMemo(() => homography(MARKS, pts.map(p => [p[0] * dim[0], p[1] * dim[1]])), [pts, dim]);
   const calib = () => LS.get('calib2', null);
 
@@ -999,7 +1107,7 @@ function Camera({ onLancer, onRemplacer, onRetrait, tour, nb, points, seuil, rob
     return () => { S.mort = true; arreter(); document.removeEventListener('visibilitychange', vis); }; }, []);
   useEffect(() => { if (S.tour != null && tour > S.tour) S.attend = true; else if (tour < S.tour) S.attend = false; S.tour = tour; }, [tour]);
 
-  const garder = (p, q) => { setPts(p); LS.set('calib2', { pts: p, q }); S.q = q; };
+  const garder = (p, q) => { setPts(p); LS.set('calib2', { pts: p, q, mod: S.mod, rot: S.rot }); S.q = q; };
   const etatVue = (P, w, h, K, q) => {
     const HH = homography(MARKS, P), o = outOf(HH, w, h), b = [...Array(24)].map((_, i) => proj(HH, 175 * Math.cos(i * Math.PI / 12), 175 * Math.sin(i * Math.PI / 12)));
     const xs = b.map(p => p[0]), ys = b.map(p => p[1]), c = proj(HH, 0, 0), e = o(0, 0, 100); let l = 0, n = 0;
@@ -1010,31 +1118,36 @@ function Camera({ onLancer, onRemplacer, onRetrait, tour, nb, points, seuil, rob
   };
   const dit = t => Voix.dit(t);
   // recherche en petite taille (rapide), mesure des pointes en grande taille (précise)
-  const taille = grand => { const v = vid.current, L = v.videoWidth >= v.videoHeight, m = Math.min(grand ? 960 : 640, Math.max(v.videoWidth, v.videoHeight)), w = L ? m : Math.round(m * v.videoWidth / v.videoHeight); return [w, Math.round(w * v.videoHeight / v.videoWidth)]; };
-  const photo = () => { const [w, h] = taille(true), c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.drawImage(vid.current, 0, 0, w, h); return { K: canaux(x.getImageData(0, 0, w, h).data, w, h), w, h }; };
+  const taille = grand => { const v = vid.current, L = v.videoWidth >= v.videoHeight, m = Math.min(grand, Math.max(v.videoWidth, v.videoHeight)), w = L ? m : Math.round(m * v.videoWidth / v.videoHeight); return [w, Math.round(w * v.videoHeight / v.videoWidth)]; };
+  const photo = () => { const [w, h] = taille(960), c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.drawImage(vid.current, 0, 0, w, h); return { K: canaux(x.getImageData(0, 0, w, h).data, w, h), w, h }; };
 
   // ---- boucle d'analyse : une seule horloge, l'étape en cours décide du travail
   const tick = () => {
     const v = vid.current, L = live.current; if (!v || v.readyState < 2 || document.hidden || !v.videoWidth) return;
-    const e = S.etape, [w, h] = taille(e !== 'cadre');
+    const now = Date.now(), e = S.etape, [w, h] = taille(e === 'cadre' ? (S.P || !((S.rate || 0) % 2) ? 400 : 640) : e === 'verif' ? 640 : 960);
     if (S.vw !== v.videoWidth || S.vh !== v.videoHeight) { // appareil tourné : les repères ne valent plus rien
       const tourne = !!S.vw; S.vw = v.videoWidth; S.vh = v.videoHeight; setDim([S.vw, S.vh]);
       if (tourne && e !== 'intro') { S.P = null; setEtape('cadre'); setMsg(''); return; }
     }
     if (!S.cv || S.cv.width !== w || S.cv.height !== h) {
       S.cv = document.createElement('canvas'); S.cv.width = w; S.cv.height = h; S.cx = S.cv.getContext('2d', { willReadFrequently: true });
-      S.prec = S.vide = S.ref = S.P = null; S.roiPts = null;
+      S.prec = S.vide = S.ref = null; S.roiPts = null;
     }
     S.n++;
-    if (e === 'intro' || e === 'verif' || e === 'main') return;
+    if (e === 'intro' || e === 'main' || (e === 'verif' && now < (S.apres || 0))) return;
     S.cx.drawImage(v, 0, 0, w, h);
-    const raw = S.cx.getImageData(0, 0, w, h).data, now = Date.now(), px = p => p.map(a => [a[0] * w, a[1] * h]), nr = p => p.map(a => [a[0] / w, a[1] / h]);
+    const raw = S.cx.getImageData(0, 0, w, h).data, px = p => p.map(a => [a[0] * w, a[1] * h]), nr = p => p.map(a => [a[0] / w, a[1] / h]);
 
     if (e === 'controle') {
       if (S.n < 6) return;
-      const K = canaux(raw, w, h), c = calib(), r = caler(K, affiner(K, px(c.pts), 4).pts);
+      const K = canaux(raw, w, h), c = calib(), r = caler(K, affiner(K, px(c.pts), 4, tem(S.mod)).pts, S.mod);
       if (r.q > .4 && r.q > c.q * .8) { garder(nr(r.pts), c.q); setEtape('jeu'); setMsg('Réglage retrouvé. Laissez la cible vide un instant…'); }
       else { setEtape('cadre'); setMsg('La vue a changé depuis le dernier réglage.'); }
+      return;
+    }
+    if (e === 'verif') { // les traits continuent de suivre la cible si l'appareil bouge
+      const K = canaux(raw, w, h), q = accord(K, px(S.pts), tem(S.mod)), z = affiner(K, px(S.pts), 5, tem(S.mod)); S.apres = Date.now() + Math.max(300, (Date.now() - now) * 2);
+      if (z.q > .45 && z.q > q + .004) setPts(nr(z.pts)); else if (z.q < (S.pq || 0) * .6 && z.q < .4 && S.rot % 2 === 0) { S.P = null; setEtape('cadre'); setMsg('Je ne vois plus la cible.'); }
       return;
     }
     const gm = toGray(raw, w, h);
@@ -1042,10 +1155,14 @@ function Camera({ onLancer, onRemplacer, onRetrait, tour, nb, points, seuil, rob
       let tous = null; if (S.prec) { let c = 0; for (let i = 0; i < gm.length; i += 5) if (Math.abs(gm[i] - S.prec[i]) > 22) c++; tous = c / gm.length * 5; } S.prec = gm;
       S.mv = S.mv == null ? tous : (S.mv * 3 + (tous || 0)) / 4;
       if (now < (S.apres || 0)) return;
-      const t0 = Date.now(), K = canaux(raw, w, h); let r = S.P ? affiner(K, S.P, 6) : null;
-      if (!r || r.q < .6) { const z = chercherCible(K); if (z && (!r || z.q > r.q)) r = z; }
-      S.apres = Date.now() + Math.max(350, (Date.now() - t0) * 2);
-      if (r && r.q > .4) { if (!S.P) dit('Cible trouvée'); S.P = r.pts; S.pq = r.q; setPts(nr(r.pts)); setInfo({ ...etatVue(r.pts, w, h, K, r.q), stable: (S.mv || 0) < .02 }); }
+      const t0 = Date.now(), K = canaux(raw, w, h); const av = S.P; let r = S.P ? suivre(K, px(S.P), S.Pm, S.vit ? [S.vit[0] * w, S.vit[1] * h] : undefined, Math.max(.075, Math.min(.2, (now - S.tp) / 2500))) : null; const avant = S.tp; S.tp = now;
+      if (r && r.q < Math.max(.5, S.pq * .75)) { S.P = null; S.apres = 0; return; } // perdue : recherche complète au prochain passage
+      if (!r) { r = chercherCible(K); S.vit = null; S.rate = r && r.q > .4 ? 0 : (S.rate || 0) + 1; }
+      S.apres = Date.now() + (S.P ? Math.min(400, (Date.now() - t0) * .7) : Math.max(150, Date.now() - t0));
+      if (r && r.q > .4) { if (!S.P) dit('Cible trouvée'); S.P = nr(r.pts); S.vit = av && now - avant < 400 ? [0, 1].map(k => S.P.reduce((a, p, i) => a + p[k] - av[i][k], 0) / 4) : null; S.Pm = r.mod; S.pq = r.q; setMod(r.mod); setPts(nr(S.rot ? tourner(r.pts, S.rot) : r.pts));
+        const I = { ...etatVue(r.pts, w, h, K, r.q), stable: (S.mv || 0) < .02 }; setInfo(I);
+        // tout est bon et l'image ne bouge plus : on passe seul à la vérification
+        if (I.entiere && I.taille >= .4 && I.deg >= 18 && I.deg <= 62 && I.lum >= 45 && I.lum < 225 && I.stable) { S.bon = S.bon || now; if (now - S.bon > 3000) { S.bon = 0; caleVue(); setMsg(''); setEtape('verif'); dit('La vue est correcte. Vérifiez les numéros'); } } else S.bon = 0; }
       else { S.P = null; let l = 0; for (let i = 0; i < gm.length; i += 97) l += gm[i]; setInfo({ rien: true, lum: l * 97 / gm.length, stable: (S.mv || 0) < .02 }); }
       return;
     }
@@ -1066,32 +1183,41 @@ function Camera({ onLancer, onRemplacer, onRetrait, tour, nb, points, seuil, rob
     S.apresA = 0; try { analyse(e, L, raw, w, h, px, nr, now, roi, thr); } finally { S.apresA = Date.now() + Math.min(900, (Date.now() - now) * 1.2); }
   };
   const analyse = (e, L, raw, w, h, px, nr, now, roi, thr) => {
+    if (S.bloc && !S.neuf) return;
+    S.bloc = false;
     const A = flou(raw, w, h), g = toGray(A, w, h), F = { g, A };
     if (!S.vide || S.neuf) { S.vide = S.ref = F; S.neuf = S.attend = false; setMsg(e === 'test' ? 'Plantez une fléchette où vous voulez, puis écartez-vous.' : 'Prêt : lancez !', 'ok'); if (e === 'jeu') dit('Caméra prête'); return; }
     const dif = (a, b) => changed(a.g, b.g, roi, thr, w, h, a.A, b.A), pres = dif(S.vide, F);
     // la caméra ou la cible a-t-elle bougé ?
     if (e === 'jeu' && now > (S.ctl || 0)) {
-      S.ctl = now + 5000; const K = canaux(raw, w, h), q = accord(K, px(S.pts)), c = calib();
-      if (c && q < c.q * .6) { if (S.dbl) { S.dbl = 0; const r = caler(K, affiner(K, px(S.pts), 12).pts); if (r.q > c.q * .85) { garder(nr(r.pts), c.q); setMsg(L.nb ? 'La vue avait bougé, je me suis recalé. Retirez les fléchettes puis touchez « Cible vide ».' : 'La vue avait bougé, je me suis recalé.', 'att'); } else setMsg('La caméra ou la cible a bougé : touchez « Refaire le réglage ».', 'att'); return; } S.dbl = 1; S.ctl = now + 1500; } else S.dbl = 0;
+      S.ctl = now + 5000; const K = canaux(raw, w, h), T = tem(S.mod), q = accord(K, px(S.pts), T), c = calib();
+      if (c && q < c.q * .6) {
+        if (!S.dbl) { S.dbl = 1; S.ctl = now + 1500; return; }
+        S.dbl = 0; let r = caler(K, affiner(K, px(S.pts), 12, T).pts, S.mod);
+        if (r.q < c.q * .8) { const z = chercherCible(K); if (z) { const y = caler(K, z.pts, z.mod); if (y.q > r.q) { r = y; if (S.rot) r.pts = tourner(r.pts, S.rot); S.nm = z.mod; } } }
+        if (r.q > c.q * .75) { if (S.nm) { setMod(S.nm); S.nm = null; } S.bloc = L.nb > 0 || S.attend; garder(nr(r.pts), Math.min(c.q, r.q)); setMsg(S.bloc ? 'La vue avait bougé, je me suis réajusté. Retirez les fléchettes puis touchez « Cible vide ».' : 'La vue avait bougé, je me suis réajusté.', 'att'); dit('Vue réajustée'); }
+        else setMsg('La caméra ou la cible a bougé et je ne la retrouve pas : touchez « Refaire le réglage ».', 'att');
+        return;
+      } S.dbl = 0;
     }
-    if (S.attend) { if (pres < .0012) { S.attend = false; S.vide = S.ref = F; if (e === 'test') return finTest(); setMsg('Cible libre : à vous de lancer.', 'ok'); } else setMsg('Retirez les fléchettes', 'att'); return; }
+    if (S.attend) { if (pres < .0012) { S.attend = false; S.vide = S.ref = F; if (e === 'test') return finTest(); setMsg(L.suivant ? `${L.suivant}, à toi : lance !` : 'Cible libre : à vous de lancer.', 'ok'); } else setMsg(L.suivant ? `Au tour de ${L.suivant} : retirez les fléchettes` : 'Retirez les fléchettes', 'att'); return; }
     const c = dif(S.ref, F);
     if (L.montre) setDiag(d => ({ ...d, c, pres }));
     if (c < .0012) { if (c < .0003) { S.ref = F; if (pres < .0003) S.vide = F; } return; }
     if (c > .2) { setMsg('Quelqu’un devant la cible, ou lumière changée. Si ça dure, touchez « Cible vide ».', 'att'); return; }
-    if (pres < .0012) { S.vide = S.ref = F; if (e === 'test') { setVuTest(null); setMsg('Fléchette retirée. Plantez-en une.', 'ok'); } else if (L.nb > 0) { setMsg('Fléchettes retirées : joueur suivant.', 'ok'); L.onRetrait(); } return; }
+    if (pres < .0012) { S.vide = S.ref = F; if (e === 'test') { setVuTest(null); setMsg('Fléchette retirée. Plantez-en une.', 'ok'); } else if (L.nb > 0) { L.onRetrait(); setMsg('Fléchettes retirées, au suivant !', 'ok'); } return; }
     if (pres < dif(S.vide, S.ref) - c * .5) { S.ref = F; return; }
     const d = findDart(S.ref.g, g, w, h, S.H, roi, thr, S.ref.A, A);
     S.ref = F;
     if (!d) { setMsg('Quelque chose a changé, mais je ne reconnais pas de fléchette. Touchez sa pointe sur l’image.', 'att'); return; }
-    const z = { ...hit(d.x, d.y), x: d.x, y: d.y };
+    const z = zone(d.x, d.y);
     if (e === 'test') { setVuTest(z); dit('Je vois ' + spoken(z)); setMsg(''); return; }
     setCorr(false); setCible(z); setMsg(''); L.onLancer(z, true);
   };
   const finTest = () => { setVuTest(null); setEtape('jeu'); setMsg('Réglage terminé : lancez !', 'ok'); dit('Réglage terminé. À vous de jouer'); };
 
   const loc = e => { const b = svg.current.getBoundingClientRect(); return [(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height]; };
-  const surCible = p => { const r = proj(homography(pts.map(q => [q[0] * dim[0], q[1] * dim[1]]), MARKS), p[0] * dim[0], p[1] * dim[1]); return { ...hit(...r), x: r[0], y: r[1] }; };
+  const surCible = p => { const r = proj(homography(pts.map(q => [q[0] * dim[0], q[1] * dim[1]]), MARKS), p[0] * dim[0], p[1] * dim[1]); return zone(...r); };
   const drag = useRef(-1);
   const bas = e => {
     const p = loc(e);
@@ -1101,14 +1227,22 @@ function Camera({ onLancer, onRemplacer, onRetrait, tour, nb, points, seuil, rob
     const z = surCible(p); if (corr) { setCorr(false); onRemplacer(z); } else onLancer(z, true); setCible(z); setMsg('');
   };
   const affinerMain = () => {
-    const { K, w, h } = photo(), r = caler(K, affiner(K, pts.map(p => [p[0] * w, p[1] * h]), 14).pts);
-    S.pq = r.q; if (r.q > .3) { setPts(r.pts.map(p => [p[0] / w, p[1] / h])); setMsg(r.q > .5 ? 'Repères affinés sur les couleurs de la cible.' : 'Affinage incertain : contrôlez les traits.'); } else setMsg('Je ne retrouve pas les couleurs de la cible ici. Placez les repères au plus juste à la main.');
+    const { K, w, h } = photo(), P0 = pts.map(p => [p[0] * w, p[1] * h]); let r = null;
+    for (const M of [CLASSIQUE, ...MODELES.map(x => ({ r: x.r, gen: true }))]) { let z = caler(K, affiner(K, P0, 14, tem(M)).pts, M), m = M; const m2 = z.q > .5 && M.gen && mesurer(K, z.pts); if (m2) { m2.gen = true; const y = caler(K, z.pts, m2); if (y.q > z.q - .08) { z = y; m = m2; } } if (!r || z.q > r.q + .02) r = { ...z, mod: m }; }
+    S.pq = r.q; if (r.q > .3) { setMod(r.mod); setPts(r.pts.map(p => [p[0] / w, p[1] / h])); setMsg(r.q > .5 ? 'Repères affinés sur les couleurs de la cible.' : 'Affinage incertain : contrôlez les traits.'); } else setMsg('Je ne retrouve pas les couleurs de la cible ici. Placez les repères au plus juste à la main.');
   };
-  const recommencer = () => { S.P = null; S.apres = 0; S.mv = null; setInfo(null); setVuTest(null); setMsg(''); setEtape('cadre'); };
-  const caleVue = () => { const { K, w, h } = photo(), r = caler(K, pts.map(p => [p[0] * w, p[1] * h])); if (r.q > (S.pq || 0) - .1) { S.pq = r.q; setPts(r.pts.map(p => [p[0] / w, p[1] / h])); } };
+  const recommencer = () => { S.P = null; S.rot = 0; S.bon = 0; S.apres = 0; S.mv = null; setInfo(null); setVuTest(null); setMsg(''); setEtape('cadre'); };
+  const caleVue = () => { const { K, w, h } = photo(), P0 = S.pts.map(p => [p[0] * w, p[1] * h]); if (S.rot % 2) return; let r = caler(K, P0, S.mod); if (S.mod.gen) { const m = mesurer(K, r.pts); if (m) { m.gen = true; const z = caler(K, r.pts, m); if (z.q > r.q - .05) { r = z; setMod(m); } } } if (r.q > (S.pq || 0) - .1) { S.pq = r.q; setPts(r.pts.map(p => [p[0] / w, p[1] / h])); } };
   const valider = () => { garder(pts, S.pq || .4); S.vide = null; S.roiPts = null; S.attend = false; setVuTest(null); setMsg('Laissez la cible vide et écartez-vous…'); setEtape('test'); };
+  const pivoter = n => { S.rot += n; setPts(tourner(pts.map(p => [p[0] * dim[0], p[1] * dim[1]]), n).map(p => [p[0] / dim[0], p[1] / dim[1]])); };
   const changer = () => { const f = face === 'user' ? 'environment' : 'user'; setFace(f); LS.set('face', f); demarrer(f, 'cadre'); };
 
+  // commandes vocales de l'assistant et de la caméra
+  const juste = () => { S.attend = true; setVuTest({ ...vuTest }); }, faux = () => setVuTest({ ...vuTest, faux: true });
+  api.current = { actif: etat === 'on' && etape === 'jeu', vide: () => { S.neuf = true; S.attend = false; }, regler: () => etat === 'on' ? recommencer() : setEtape('intro'),
+    oui: () => { if (etat !== 'on') { if (etape === 'intro') demarrer(face, 'cadre'); } else if (etape === 'cadre' && info && !info.rien && info.entiere) { caleVue(); setMsg(''); setEtape('verif'); } else if (etape === 'verif') valider(); else if (etape === 'test' && vuTest && !vuTest.faux) juste(); },
+    non: () => { if (etape === 'verif') recommencer(); else if (etape === 'test' && vuTest && !vuTest.faux) faux(); } };
+  useEffect(() => () => { api.current = {}; }, []);
   const P = (x, y) => proj(H, x, y).map(v => v.toFixed(1)).join(' ');
   const cercle = r => 'M' + [...Array(48)].map((_, i) => P(r * Math.cos(i * Math.PI / 24), r * Math.sin(i * Math.PI / 24))).join('L') + 'Z';
   const u = Math.min(...dim) / 75, plein = etape !== 'jeu' && (etat === 'on' || etape === 'intro' || etat === 'att');
@@ -1124,9 +1258,9 @@ function Camera({ onLancer, onRemplacer, onRetrait, tour, nb, points, seuil, rob
   const pret = I && !I.rien && I.entiere, tout = regles.length > 2 && regles.every(r => r[0]);
 
   return <div className={'cam' + (plein ? ' plein' : '')}>
-    {plein && <div className="camh"><ol>{ETAPES.map(([k, l], i) => <li key={k} className={k === etape || (k === 'verif' && etape === 'main') || (k === 'cadre' && etape === 'controle') ? 'on' : ''}>{i + 1}. {l}</li>)}</ol><button onClick={() => { setEtape('jeu'); setVuTest(null); if (!calib()) { arreter(); setEtat('off'); } else { setPts(calib().pts); setMsg(''); } }}>Fermer</button></div>}
+    {plein && <div className="camh"><ol>{ETAPES.map(([k, l], i) => <li key={k} className={k === etape || (k === 'verif' && etape === 'main') || (k === 'cadre' && etape === 'controle') ? 'on' : ''}>{i + 1}. {l}</li>)}</ol><button onClick={() => { setEtape('jeu'); setVuTest(null); if (!calib()) { arreter(); setEtat('off'); } else { setMod(calib().mod || CLASSIQUE); S.rot = calib().rot || 0; setPts(calib().pts); setMsg(''); } }}>Fermer</button></div>}
     {etape === 'intro' && <div className="intro"><h2>Où poser l’appareil</h2><PlanPose />
-      <ul><li><b>Sous la cible ou sur le côté</b>, incliné vers elle à 45° environ. Bien en face, les empennages cachent les pointes.</li><li><b>À 40–70 cm</b>, la cible entière dans l’image.</li><li><b>Sur un support fixe</b> (trépied, étagère, pince). À la main, ça ne peut pas marcher.</li><li><b>Hors de la trajectoire</b>, et à l’abri : une fléchette peut rebondir ou tomber.</li><li><b>Une lumière régulière</b> sur la cible, sans ombre forte ni lampe qui clignote.</li></ul>
+      <ul><li><b>Sous la cible ou sur le côté</b>, incliné vers elle à 45° environ. Bien en face, les empennages cachent les pointes.</li><li><b>À 40–70 cm</b>, la cible entière dans l’image, et la plus grande possible.</li><li><b>Cible classique ou électronique</b>, de n’importe quelle couleur : l’application mesure ses anneaux.</li><li><b>Sur un support fixe</b> (trépied, étagère, pince). À la main, ça ne peut pas marcher.</li><li><b>Hors de la trajectoire</b>, et à l’abri : une fléchette peut rebondir ou tomber.</li><li><b>Une lumière régulière</b> sur la cible, sans ombre forte ni lampe qui clignote.</li></ul>
       <button className="pr grand" disabled={etat === 'att'} onClick={() => demarrer(face, 'cadre')}>{etat === 'att' ? 'Ouverture…' : 'C’est posé, ouvrir la caméra'}</button></div>}
     <div className="vuec" style={{ display: etat === 'on' && etape !== 'intro' ? '' : 'none' }}><div className="vue" style={{ aspectRatio: dim[0] + '/' + dim[1], '--r': dim[0] / dim[1] }}>
       <video ref={vid} playsInline muted autoPlay />
@@ -1134,11 +1268,11 @@ function Camera({ onLancer, onRemplacer, onRetrait, tour, nb, points, seuil, rob
         onPointerMove={e => { if (drag.current < 0) return; const p = loc(e), i = drag.current; setPts(pts.map((q, j) => j === i ? p.map(v => Math.max(0, Math.min(1, v))) : q)); }}
         onPointerUp={() => { drag.current = -1; }}>
         {(trace || jeu) && <g fill="none" stroke={trace ? '#fff' : '#ffffff70'} strokeWidth={u * (trace ? .3 : .16)}>
-          {(trace ? [170,162,107,99,15.9,6.35] : [170]).map(r => <path key={r} d={cercle(r)} />)}
-          {trace && ORDER.map((s, i) => { const a = (i * 18 - 9) * Math.PI / 180; return <path key={s} d={`M${P(15.9*Math.sin(a), -15.9*Math.cos(a))}L${P(170*Math.sin(a), -170*Math.cos(a))}`} />; })}</g>}
+          {(trace ? [170, ...mod.r] : [170]).map(r => <path key={r} d={cercle(r)} />)}
+          {trace && ORDER.map((s, i) => { const a = (i * 18 - 9) * Math.PI / 180; return <path key={s} d={`M${P(mod.r[1]*Math.sin(a), -mod.r[1]*Math.cos(a))}L${P(170*Math.sin(a), -170*Math.cos(a))}`} />; })}</g>}
         {(etape === 'verif' || etape === 'cadre' && trace) && ORDER.map((s, i) => { const a = i * Math.PI / 10, c = proj(H, 135 * Math.sin(a), -135 * Math.cos(a)); return <text key={s} x={c[0]} y={c[1]} className="nv" fontSize={u * (s === 20 ? 6.5 : 4.4)} strokeWidth={u * .9} fill={s === 20 ? '#ff5a70' : '#fff'}>{s}</text>; })}
-        {etape === 'jeu' && points.filter(p => p.x != null).map((p, i) => { const c = proj(H, p.x, p.y); return <circle key={i} cx={c[0]} cy={c[1]} r={u * 1.3} fill="#c8102e" stroke="#fff" strokeWidth={u * .35} />; })}
-        {etape === 'test' && vuTest && [vuTest, vuTest.vrai].filter(Boolean).map((p, i) => { const c = proj(H, p.x, p.y); return <circle key={i} cx={c[0]} cy={c[1]} r={u * 2} fill="none" stroke={i ? '#fff' : '#ff5a70'} strokeWidth={u * .6} />; })}
+        {etape === 'jeu' && points.filter(p => p.x != null).map((p, i) => { const c = proj(H, ...denormer(p.x, p.y, mod)); return <circle key={i} cx={c[0]} cy={c[1]} r={u * 1.3} fill="#c8102e" stroke="#fff" strokeWidth={u * .35} />; })}
+        {etape === 'test' && vuTest && [vuTest, vuTest.vrai].filter(Boolean).map((p, i) => { const c = proj(H, ...denormer(p.x, p.y, mod)); return <circle key={i} cx={c[0]} cy={c[1]} r={u * 2} fill="none" stroke={i ? '#fff' : '#ff5a70'} strokeWidth={u * .6} />; })}
         {etape === 'main' && pts.map((p, i) => <g key={i} transform={`translate(${p[0]*dim[0]} ${p[1]*dim[1]})`}><circle r={u*3.4} fill="#c8102e99" stroke="#fff" strokeWidth={u*.4} /><path d={`M${-u*1.4} 0h${u*2.8}M0 ${-u*1.4}v${u*2.8}`} stroke="#fff" strokeWidth={u*.25} /><text y={-u*4.6} className="nv" fontSize={u*4.4} strokeWidth={u*.9} fill="#fff">{['20','6','3','11'][i]}</text></g>)}
       </svg>}
       {etape === 'jeu' && cible && points.length > 0 && <b className="vu">{cible.s ? label(cible) : 'Raté'}</b>}
@@ -1150,16 +1284,16 @@ function Camera({ onLancer, onRemplacer, onRetrait, tour, nb, points, seuil, rob
 
     {etat === 'on' && etape !== 'intro' && <div className="pan">
       {etape === 'controle' && <p className="msg">Je vérifie que la vue n’a pas changé…</p>}
-      {etape === 'cadre' && <><p className="msg" role="status">{!I ? 'Je cherche la cible… Laissez-la vide.' : tout ? 'La vue est correcte.' : pret ? 'Cible trouvée. Corrigez si possible les points signalés.' : msg || 'La vue n’est pas encore bonne.'}</p>
+      {etape === 'cadre' && <><p className="msg" role="status">{!I ? 'Je cherche la cible… Déplacez l’appareil : les traits suivront.' : tout ? 'La vue est correcte, ne bougez plus l’appareil…' : pret ? 'Cible trouvée. Corrigez si possible les points signalés.' : msg || 'La vue n’est pas encore bonne.'}</p>
         <ul className="verifs">{regles.map(([ok, t], i) => <li key={i} className={ok ? 'ok' : 'ko'}><b>{ok ? 'OK' : 'À voir'}</b>{t}</li>)}</ul>
-        <div className="camb"><button className="pr" disabled={!pret} onClick={() => { setMsg(''); caleVue(); setEtape('verif'); }}>Continuer</button><button onClick={() => { S.pq = 0; setMsg(''); setEtape('main'); }}>Placer à la main</button><button onClick={changer}>Autre caméra</button><button onClick={() => { arreter(); setEtat('off'); setEtape('intro'); }}>Revoir le placement</button></div></>}
+        <div className="camb"><button className="pr" disabled={!pret} onClick={() => { setMsg(''); caleVue(); setEtape('verif'); }}>Continuer</button><button onClick={() => { S.pq = 0; S.rot = 0; setMsg(''); setEtape('main'); }}>Placer à la main</button><button onClick={changer}>Autre caméra</button><button onClick={() => { arreter(); setEtat('off'); setEtape('intro'); }}>Revoir le placement</button></div></>}
       {etape === 'verif' && <><p className="msg">Les numéros dessinés sont-ils sur les bons secteurs, le 20 rose sur le vrai 20, et les traits sur les fils de la cible ?</p>
-        <div className="camb"><button className="pr" onClick={valider}>Oui, c’est bon</button><button onClick={() => setPts(tourner(pts.map(p => [p[0]*dim[0], p[1]*dim[1]]), -1).map(p => [p[0]/dim[0], p[1]/dim[1]]))}>Tourner à gauche</button><button onClick={() => setPts(tourner(pts.map(p => [p[0]*dim[0], p[1]*dim[1]]), 1).map(p => [p[0]/dim[0], p[1]/dim[1]]))}>Tourner à droite</button><button onClick={() => { setMsg(''); setEtape('main'); }}>Ajuster à la main</button><button onClick={recommencer}>Recommencer</button></div></>}
+        <div className="camb"><button className="pr" onClick={valider}>Oui, c’est bon</button><button onClick={() => pivoter(-1)}>Tourner à gauche</button><button onClick={() => pivoter(1)}>Tourner à droite</button><button onClick={() => { setMsg(''); setEtape('main'); }}>Ajuster à la main</button><button onClick={recommencer}>Recommencer</button></div></>}
       {etape === 'main' && <><p className="msg" role="status">{msg || 'Glissez chaque repère sur le bord extérieur de l’anneau des doubles, au milieu du numéro indiqué. Les traits doivent suivre les fils.'}</p>
         <div className="camb"><button onClick={affinerMain}>Affiner automatiquement</button><button className="pr" onClick={() => { setMsg(''); setEtape('verif'); }}>C’est placé</button><button onClick={recommencer}>Recommencer</button></div></>}
       {etape === 'test' && (!vuTest ? <><p className={'msg ' + ton} role="status">{msg}</p><div className="camb"><button onClick={() => { S.neuf = true; }}>La cible est vide, recommencer</button><button onClick={finTest}>Passer l’essai</button><button onClick={recommencer}>Refaire le cadrage</button></div></>
         : S.attend ? <p className="msg att" role="status">Parfait. Retirez la fléchette pour commencer.</p>
-        : !vuTest.faux ? <><p className="msg" role="status">Je vois <b className="grosvu">{vuTest.s ? label(vuTest) : 'à côté'}</b> Est-ce juste ?</p><div className="camb"><button className="pr" onClick={() => { S.attend = true; setVuTest({ ...vuTest }); }}>C’est juste</button><button onClick={() => setVuTest({ ...vuTest, faux: true })}>C’est faux</button></div></>
+        : !vuTest.faux ? <><p className="msg" role="status">Je vois <b className="grosvu">{vuTest.s ? label(vuTest) : 'à côté'}</b> Est-ce juste ?</p><div className="camb"><button className="pr" onClick={juste}>C’est juste</button><button onClick={faux}>C’est faux</button></div></>
         : <><p className="msg" role="status">{vuTest.ecart == null ? 'Touchez la vraie pointe de la fléchette sur l’image.' : vuTest.ecart < 15 ? `Écart de ${vuTest.ecart} mm : les repères sont un peu décalés. Ajustez-les à la main, ou rapprochez l’appareil.` : `Écart de ${vuTest.ecart} mm : la pointe a été confondue avec une autre partie ou une ombre. Placez l’appareil plus de biais et adoucissez les ombres.`}</p>
           <div className="camb">{vuTest.ecart != null && <button className="pr" onClick={() => { setVuTest(null); setEtape('main'); }}>Ajuster les repères</button>}<button onClick={() => { S.vide = null; setVuTest(null); setMsg('Retirez la fléchette, puis écartez-vous…', 'att'); S.attend = false; }}>Refaire un essai</button><button onClick={recommencer}>Refaire le cadrage</button></div></>)}
       {etape === 'jeu' && <><p className={'msg ' + ton} role="status">{corr ? 'Touchez la vraie pointe sur l’image.' : msg || (points.length ? 'Fléchette comptée. Suivante !' : 'Laissez la cible vide un instant…')}</p>
@@ -1237,8 +1371,38 @@ function Jeu({ partie, majPartie, S, setS, quitter, rejouer }) {
     if (s.c.game === 'x01' && v === p.sc && !checkout(v, 3, s.o.out)) return fail(`${v} ne se finit pas en trois fléchettes.`);
     return pousser(`V${v}:3`);
   }, []);
-  const micro = useMicro(acts => { for (const a of acts) { if (cur.current.players[replay(cur.current).cur].bot) return; if (a.k === 'd') lancer(a.d); else if (a.k === 'u') annuler(); else if (a.k === 'n') pousser('N'); else if (a.k === 'v') total(a.v); } }, !!G.total && !g.turn.length);
-
+  const camApi = useRef({}), [aide, setAide] = useState(false), camActive = () => mode === 'cam' && camApi.current.actif;
+  // Quand la caméra compte, un simple « 20 » entendu dans la conversation ne doit rien ajouter :
+  // il faut dire « corrige triple 20 », « ajoute double 16 » ou « raté ».
+  const ordres = acts => {
+    const cam = camActive(), C = camApi.current;
+    for (const a of acts) {
+      const s = replay(cur.current), p = s.P[s.cur], bot = cur.current.players[s.cur].bot;
+      if (a.k === 'u') { annuler(); continue; }
+      if (a.k === 'x') {
+        const x = a.x;
+        if (x === 'volee') { const n = s.turn.length || (s.last ? (s.last.tot ? 1 : s.last.darts.length) : 0); for (let i = 0; i < n; i++) annuler(true); Voix.dit('Volée annulée'); }
+        else if (x === 'score') Voix.dit(s.P.map(q => `${q.name}, ${s.G.big(q, s)}`).join('. '), true);
+        else if (x === 'qui') Voix.dit(s.over ? 'La partie est terminée' : `C'est à ${p.name}, fléchette ${s.turn.length + 1}`, true);
+        else if (x === 'conseil') { const co = s.c.game === 'x01' && checkout(p.sc, 3 - s.turn.length, s.o.out); Voix.dit(co ? co.map(spoken).join(', ') : `Vise ${spoken(s.G.aim(s, p))}`, true); }
+        else if (x === 'micro') { micro.basculer(); Voix.dit('Micro coupé', true); }
+        else if (x === 'muet') setS({ ...S, voix: false }); else if (x === 'parle') { setS({ ...S, voix: true }); Voix.dit('Annonces activées', true); }
+        else if (x === 'cam' || x === 'cible' || x === 'clavier') { if (x !== 'clavier' || !xy) choisir(x); }
+        else if (x === 'vide') C.vide && C.vide(); else if (x === 'regler') C.regler && C.regler();
+        else if (x === 'oui') C.oui && C.oui(); else if (x === 'non') C.non && C.non();
+        else if (x === 'revanche') { if (s.over) rejouer(cur.current); else Voix.dit('La partie n’est pas finie', true); }
+        else if (x === 'quitter') quitter(); else if (x === 'aide') setAide(true);
+        continue;
+      }
+      if (bot || s.over) continue;
+      if (a.k === 'n') pousser('N');
+      else if (a.k === 'r') { annuler(true); lancer(a.d, true); }
+      else if (a.k === 'a' || (a.k === 'd' && (!cam || !a.d.s))) lancer(a.d, cam);
+      else if (a.k === 'v' && !cam) total(a.v);
+    }
+  };
+  const micro = useMicro(ordres, !!G.total && !g.turn.length);
+  useEffect(() => { if (LS.get('micro', false)) micro.basculer(); }, []);
   const robot = !g.over && partie.players[g.cur].bot;
   useEffect(() => {
     if (!robot) return;
@@ -1263,11 +1427,12 @@ function Jeu({ partie, majPartie, S, setS, quitter, rejouer }) {
         {mode === 'cible' && <Cible onLancer={d => lancer(d)} points={dern} dernier vise={G.cat !== 'jeu' || !['x01','countup','knock'].includes(partie.game) ? G.aim(g, g.P[g.cur]) : null} />}
         {mode === 'clavier' && <Clavier onLancer={lancer} />}
         {mode === 'total' && <Total onTotal={total} erreur={err} />}
-        {mode === 'cam' && <Camera onLancer={lancer} onRemplacer={d => { annuler(true); lancer(d, true); }} onRetrait={() => pousser('N')} tour={tourKey} nb={g.turn.length} points={dern} seuil={S.sens} robot={!!robot} />}
+        {mode === 'cam' && <Camera api={camApi} onLancer={lancer} onRemplacer={d => { annuler(true); lancer(d, true); }} onRetrait={() => pousser('N')} tour={tourKey} nb={g.turn.length} points={dern} seuil={S.sens} robot={!!robot} suivant={g.P.length > 1 ? g.P[g.cur].name : ''} />}
       </div>
-      <p className="ligne" role="status">{micro.etat === 'refus' ? 'Micro refusé : autorisez-le dans les réglages du navigateur.' : micro.etat === 'non' ? 'La reconnaissance vocale n’existe pas dans ce navigateur (Chrome ou Safari conseillé).' : micro.etat === 'on' ? (micro.entendu ? `Entendu : ${micro.entendu}` : 'Dites « triple 20 », « double 16 », « raté », « annuler », « suivant »…') : g.last && !g.turn.length ? `${g.P[g.last.i].name} : ${g.last.text}` : err && mode !== 'total' ? err : ' '}</p>
+      <p className="ligne" role="status">{micro.etat === 'refus' ? 'Micro refusé : autorisez-le dans les réglages du navigateur.' : micro.etat === 'non' ? 'La reconnaissance vocale n’existe pas dans ce navigateur (Chrome ou Safari conseillé).' : micro.etat === 'on' ? (micro.entendu ? `Entendu : ${micro.entendu}` : mode === 'cam' ? 'Dites « annule », « corrige triple 20 », « raté », « suivant », « score », « aide »…' : 'Dites « triple 20 », « raté », « annule », « suivant », « score », « aide »…') : g.last && !g.turn.length ? `${g.P[g.last.i].name} : ${g.last.text}` : err && mode !== 'total' ? err : ' '}</p>
       <div className="acts"><button onClick={annuler} disabled={!partie.ev}>Annuler</button><button onClick={() => lancer({ s: 0, m: 0 })} disabled={!!robot}>Raté</button><button onClick={() => pousser('N')} disabled={!!robot}>Suivant</button></div>
     </div>
+    {aide && <div className="fin" role="dialog" aria-modal="true" aria-label="Commandes vocales"><div><h2>Commandes vocales</h2><Commandes /><button className="pr" onClick={() => setAide(false)}>Fermer</button></div></div>}
     {g.over && !vu && <div className="fin" role="dialog" aria-modal="true" aria-label="Partie terminée"><div>
       <p>{gameTitle(partie)}</p>
       <h2>{g.P.length === 1 ? 'Terminé' : g.winner == null ? 'Égalité' : `${g.P[g.winner].name} gagne`}</h2>
@@ -1277,6 +1442,7 @@ function Jeu({ partie, majPartie, S, setS, quitter, rejouer }) {
   </div>;
 }
 
+const Commandes = () => <table className="res cmd"><tbody>{[['Annule', 'enlève la dernière fléchette'], ['Annule la volée', 'enlève toute la volée'], ['Corrige triple 20', 'remplace la dernière fléchette'], ['Ajoute double 16', 'ajoute une fléchette non vue'], ['Raté', 'compte une fléchette à zéro'], ['Suivant', 'passe au joueur suivant'], ['Score', 'relit tous les scores : « répète », « quel est le score »'], ['À qui le tour', 'dit qui joue'], ['Finition', 'dit quoi viser'], ['Cible vide', 'remet la caméra à zéro'], ['Refaire le réglage', 'relance l’assistant caméra'], ['Oui / Non', 'répond à l’assistant caméra'], ['Silence / Active les annonces', 'coupe ou remet la voix'], ['Revanche', 'rejoue, une fois la partie finie'], ['Quitter la partie', 'garde la partie et sort'], ['Coupe le micro', 'arrête l’écoute']].map(([a, b]) => <tr key={a}><th>{a}</th><td>{b}</td></tr>)}</tbody></table>;
 function Resultats({ g }) {
   const id = g.c.game, X = id === 'x01', ordre = g.P.map((p, i) => [p, i]).sort((a, b) => (b[1] === g.winner) - (a[1] === g.winner) || g.G.rank(b[0], g) - g.G.rank(a[0], g));
   const cols = X ? [['Reste', p => p.sc], ['Moyenne', avg], ['Finitions', p => `${p.coHit}/${p.coTry}`], ['Top volée', p => Math.max(0, ...p.visits)]] : id === 'cricket' ? [['Points', p => p.sc], ['Touches/tour', p => (p.darts ? p.marks / p.darts * 3 : 0).toFixed(2).replace('.', ',')], ['Fléch.', p => p.darts]] : [['Résultat', p => g.G.big(p, g)], ['Fléch.', p => p.darts]];
@@ -1391,6 +1557,7 @@ function Reglages({ S, setS, parties, importer, sync, synchro }) {
       <label>Voix<select id="voix" value={S.voixNom} onChange={e => u('voixNom', e.target.value)}><option value="">Voix française par défaut</option>{voix.map(v => <option key={v.name}>{v.name}</option>)}</select></label>
       <label>Vitesse<input id="debit" type="range" min=".7" max="1.5" step=".05" value={S.debit} onChange={e => u('debit', +e.target.value)} /></label>
       <button onClick={() => { Voix.S = S; Voix.dit('Joueur 1, cent quarante, reste 361. Joueur 2, à toi.', true); }}>Écouter un exemple</button></section>
+    <section><h2>Commandes vocales</h2><p>Touchez « Micro » une fois pendant une partie : il se rallumera tout seul aux suivantes. Quand la caméra compte, un numéro seul est ignoré, pour que vos conversations ne changent pas le score.</p><Commandes /></section>
     <section><h2>Caméra</h2><label>Sensibilité de la détection<input id="thr" type="range" min="14" max="50" step="2" value={64 - S.sens} onChange={e => u('sens', 64 - e.target.value)} /></label><p>Augmentez si des fléchettes ne sont pas vues ; baissez si des ombres comptent comme des fléchettes.</p></section>
     <section><h2>Google Sheets</h2><p>Collez l’adresse de déploiement de l’Apps Script pour partager les parties entre appareils. Sans elle, tout reste sur cet appareil.</p>
       <label>Adresse de l’application web<input id="url" type="url" value={S.url} onChange={e => u('url', e.target.value.trim())} placeholder="https://script.google.com/macros/s/…/exec" /></label>

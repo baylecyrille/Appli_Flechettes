@@ -97,6 +97,8 @@ fieldset{border:0;padding:0;margin:0 0 18px}legend{padding:0;margin-bottom:8px;c
 @media(orientation:landscape) and (max-height:480px){.grand .vuec{right:104px}.grand .acts{left:auto;right:6px;top:6px;bottom:6px;width:94px;flex-direction:column}.grand .acts button{flex:1}.grand .pan{left:var(--col);width:auto;right:104px;bottom:6px}.grand .ligne{display:none}.grand .gros{font-size:54px}.grand .hint{min-height:0}}
 .regles{display:flex;flex-direction:column;max-height:100%;padding:0!important;overflow:hidden;background:var(--pan)!important}.rt{display:flex;gap:8px;padding:12px;background:var(--rou)}.rt select{flex:1}.fin .rt button.pr{flex:none}.rc{overflow:auto;padding:18px 20px}.fin .rc p{margin:0 0 12px}.rc .but{font-size:20px;font-weight:600;line-height:1.35}.rc ul{padding-left:20px;margin:0 0 14px}.rc li{margin-bottom:8px}.fin .rc h2{font-size:34px}
 .jeu header .hr{background:none;color:#fff;font:inherit;min-height:0;padding:0 4px}.hr u{font:600 13px/1 Barlow,sans-serif;margin-left:8px;text-underline-offset:3px;white-space:nowrap}.rb{margin-bottom:18px}.tr{margin-bottom:20px}
+.nt{margin:10px 0 0;font-size:15px}
+.sec{display:flex;gap:6px;margin-top:6px}.reg .sec input{margin:0;flex:1}.sec button{flex:none}.moi{font-size:18px;max-width:none}.moi b{font-size:21px;margin-right:6px}.ong{margin-bottom:16px}.rcam{margin-bottom:22px}.rcam fieldset{margin:16px 0 0}.reg form .pr{margin-top:2px}.cadre{background:var(--pan);border-radius:12px;padding:16px;margin:12px 0}.users{margin-top:14px}.users ul{list-style:none;padding:0;margin:0 0 12px}.users li{display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--pan2);padding:8px 0}.users li div{flex:1}.users small{display:block;color:var(--dou);font-size:14px;overflow-wrap:anywhere}
 </style></head><body>
 <div id="app"><p class="charge">Préparation de la cible…</p></div>
 <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js" crossorigin></script>
@@ -499,6 +501,7 @@ const evs = c => c.ev ? c.ev.split(' ') : [];
 /* ---------- reconnaissance des scores dits en français ---------- */
 /* Phrases reconnues comme commandes (texte sans accents, entouré d'espaces) */
 const PHRASES = [
+  [/ voix (masculine|d homme|homme|de monsieur)(?= )/g, 'homme'], [/ voix (feminine|de femme|femme|de dame)(?= )/g, 'femme'],
   [/ (les |affiche les |montre les )?(regles|regle du jeu|comment on joue)( du jeu)?(?= )/g, 'regles'],
   [/ (annonces? |parle |parler )?en anglais(?= )/g, 'anglais'], [/ (annonces? |parle |parler )?en francais(?= )/g, 'francais'],
   [/ (annule|annuler|efface|effacer) (toute )?(la |ma |cette )?(volee|tour)(?= )/g, 'volee'],
@@ -654,6 +657,19 @@ const REGLES = {
     'L’application mesure en millimètres la distance entre chaque fléchette et le point visé.', 'La plus petite moyenne gagne. Une fléchette hors cible compte 200 mm si sa position est inconnue.'], a:'À la caméra, une erreur de quelques millimètres est normale.'},
   group: {b:'Serrer ses trois fléchettes, où que ce soit sur la cible.', d:['On mesure le plus grand écart entre deux fléchettes de la volée.', 'La plus petite moyenne gagne.'], a:'La régularité du geste compte plus que l’endroit touché.'}
 };
+
+/* Le navigateur ne dit pas si une voix est masculine ou féminine : on le déduit de son nom. 'h', 'f' ou '' (inconnu) */
+const VOIX_F = /female|femme|feminine|x-(fra|frc|vlf|gba|gbc|gbg|fis)\b|am[eé]lie|audrey|aur[eé]lie|marie|julie|hortense|denise|[eé]lo[iï]se|vivienne|brigitte|c[eé]leste|jacqueline|josephine|yvette|coralie|charline|sylvie|chantal|virginie|sandy|shelley|flo\b|grandma|google fran|google us|kate|serena|martha|hazel|susan|sonia|libby|maisie|samantha|karen|moira|tessa|fiona|zira|stephanie|jenny|aria|catherine|victoria|allison|ava\b|emma|olivia|abbi|bella|hollie/i;
+const VOIX_H = /\bmale|homme|masculin|x-(frb|frd|gbb|gbd|rjs)\b|thomas|nicolas|paul\b|claude|henri|jacques|antoine|r[eé]my|alain|j[eé]r[oô]me|maurice|yves|lucien|eddy|reed|rocko|grandpa|daniel|george|ryan|arthur|oliver|brian|alex\b|fred\b|david|mark\b|guy\b|alfie|elliot|ethan|noah|aaron|gordon|rishi|james|jamie|malcolm/i;
+const sexeVoix = v => { const n = v.name + ' ' + (v.voiceURI || ''); return VOIX_F.test(n) ? 'f' : VOIX_H.test(n) ? 'h' : ''; };
+/* Voix à utiliser : celle choisie, sinon la meilleure du genre demandé (accent préféré d'abord) */
+function choisirVoix(l, nom, genre, accent) {
+  const c = nom && l.find(v => v.name === nom); if (c) return c;
+  const n = v => (genre ? (sexeVoix(v) === genre ? 0 : sexeVoix(v) ? 20 : 10) : 0) + (accent.test(v.lang) ? 0 : 5) + (/natural|premium|enhanced|neural/i.test(v.name) ? -1 : 0);
+  return [...l].sort((a, b) => n(a) - n(b))[0] || null;
+}
+/* Sans voix du bon genre, on se rapproche en changeant la hauteur */
+const hauteurGenre = (v, genre) => !genre || (v && sexeVoix(v) === genre) ? 1 : genre === 'h' ? .72 : 1.28;
 
 /* Vision : perspective de la cible et repérage de la pointe d'une fléchette
    par différence entre l'image d'avant et l'image d'après. Fonctions pures. */
@@ -1115,7 +1131,7 @@ const LS = {
   get(k, d) { try { const v = localStorage.getItem('flech.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('flech.' + k, JSON.stringify(v)); return true; } catch (e) { return false; } }
 };
-const DEF = { voix: true, voixNom: '', debit: 1.05, chaque: false, style: 'fr', voixEn: '', grave: .9, conseil: true, suivant: true, sens: 24, prud: 1, url: '', code: '' };
+const DEF = { voix: true, voixNom: '', debit: 1.05, chaque: false, style: 'fr', genre: 'h', voixEn: '', grave: .9, conseil: true, suivant: true, sens: 24, prud: 1, url: '', code: '' };
 const BOTS = [['Robot débutant', 55], ['Robot loisir', 34], ['Robot confirmé', 21], ['Robot expert', 12]];
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const dateFr = t => new Date(t).toLocaleString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -1124,7 +1140,8 @@ const gauss = () => Math.sqrt(-2 * Math.log(Math.random() || 1e-9)) * Math.cos(2
 /* ================= voix : annonces ================= */
 const Voix = {
   parle: false, finA: 0, S: DEF,
-  listeEn() { try { const v = speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang)), n = x => (/en.GB/i.test(x.lang) ? 0 : 2) + (/male|daniel|george|ryan|arthur|oliver|thomas|brian/i.test(x.name) && !/female/i.test(x.name) ? 0 : 1); return v.sort((a, b) => n(a) - n(b)); } catch (e) { return []; } },
+  listeEn() { try { return speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang)); } catch (e) { return []; } },
+  voix(en) { return choisirVoix(en ? this.listeEn() : this.liste(), en ? this.S.voixEn : this.S.voixNom, this.S.genre, en ? /en.GB/i : /fr.FR/i); },
   en() { return this.S.style === 'en'; },
   liste() { try { return speechSynthesis.getVoices().filter(v => /^fr/i.test(v.lang)); } catch (e) { return []; } },
   dit(t, force) { this.parler(t ? [{ t }] : [], force, 'fr-FR'); },
@@ -1132,9 +1149,9 @@ const Voix = {
   parler(segs, force, lang) {
     if (!('speechSynthesis' in window) || (!this.S.voix && !force) || !segs.length) return;
     speechSynthesis.cancel();
-    const n = this.n = (this.n || 0) + 1, en = lang === 'en-GB', v = en ? this.listeEn() : this.liste(), voix = v.find(x => x.name === (en ? this.S.voixEn : this.S.voixNom)) || v[0] || null;
+    const n = this.n = (this.n || 0) + 1, en = lang === 'en-GB', voix = this.voix(en), hg = hauteurGenre(voix, (en ? this.S.voixEn : this.S.voixNom) ? '' : this.S.genre);
     let fini = false; const fin = () => { if (this.n === n && !fini) { fini = true; this.parle = false; this.finA = Date.now(); } };
-    this.parle = true; this.u = segs.map((s, i) => { const u = new SpeechSynthesisUtterance(s.t); u.lang = voix ? voix.lang : lang; u.voice = voix; u.rate = (s.r || 1) * this.S.debit; u.pitch = en ? Math.max(.1, (s.p || 1) * this.S.grave) : 1; if (i === segs.length - 1) u.onend = fin; u.onerror = fin; return u; });
+    this.parle = true; this.u = segs.map((s, i) => { const u = new SpeechSynthesisUtterance(s.t); u.lang = voix ? voix.lang : lang; u.voice = voix; u.rate = (s.r || 1) * this.S.debit; u.pitch = Math.max(.1, Math.min(2, (en ? (s.p || 1) * this.S.grave : 1) * hg)); if (i === segs.length - 1) u.onend = fin; u.onerror = fin; return u; });
     setTimeout(fin, 2500 + segs.reduce((a, s) => a + s.t.length * 120 / (s.r || 1), 0));
     this.u.forEach(u => speechSynthesis.speak(u));
   },
@@ -1250,7 +1267,9 @@ const PlanPose = () => <svg viewBox="0 0 380 232" className="plan" role="img" ar
   <g transform="rotate(38 228 180)"><rect x="222" y="146" width="11" height="66" rx="4" fill="#fff" /><circle cx="233" cy="158" r="3.4" fill="#121111" /></g><path d="M176 220h84" stroke="#c4bfba" strokeWidth="5" /><path d="M214 200l-10 20" stroke="#c4bfba" strokeWidth="5" />
   <g fill="#fff" fontSize="15" fontWeight="600"><text x="10" y="76">Trajectoire des fléchettes</text><text x="326" y="26" textAnchor="end">Cible</text><text x="158" y="172" textAnchor="end">Téléphone ou</text><text x="158" y="190" textAnchor="end">tablette, incliné</text><text x="276" y="200">40 à</text><text x="276" y="218">70 cm</text></g></svg>;
 
-function Camera({ grand, onActif, onGrand, api, onLancer, onRemplacer, onRetrait, tour, nb, points, seuil, prud, robot, suivant }) {
+const ERRCAM = { refus: 'L’accès à la caméra est refusé. Dans Chrome : cadenas à gauche de l’adresse > Autorisations > Caméra > Autoriser, puis réessayez.', prise: 'La caméra est utilisée par une autre application. Fermez-la puis réessayez.', non: 'Aucune caméra utilisable ici. L’application doit être ouverte par son adresse https, sur un appareil avec caméra.', coupe: 'L’appareil a coupé la caméra. Touchez Activer pour la relancer.', att: 'Ouverture de la caméra…' };
+const RIEN = () => {};
+function Camera({ solo, fermer, grand, onActif, onGrand, api, onLancer, onRemplacer, onRetrait, tour, nb, points, seuil, prud, robot, suivant }) {
   const vid = useRef(null), svg = useRef(null), st = useRef({}), S = st.current;
   const [etat, setEtat] = useState('off'), [etape, setEtape0] = useState('jeu'), [dim, setDim] = useState([4, 3]), [pts, setPts0] = useState(() => (LS.get('calib2', null) || {}).pts || CALIB0),
     [face, setFace] = useState(() => LS.get('face', 'environment')), [msg, setMsg0] = useState(''), [info, setInfo] = useState(null), [vuTest, setVuTest] = useState(null), [corr, setCorr] = useState(false), [ton, setTon] = useState(''), [diag, setDiag] = useState(null), [montre, setMontre] = useState(false), [cible, setCible] = useState(null), [pause, setPause0] = useState(false), [dec, setDec] = useState(null);
@@ -1280,8 +1299,8 @@ const PLEIN = { x: 0, y: 0, s: 1 }, [Z, setZ0] = useState(PLEIN), [D, setD] = us
       S.flux = flux; flux.getVideoTracks()[0].onended = () => { if (!S.mort && S.flux === flux) { arreter(); setEtat('coupe'); } };
       const v = vid.current; v.srcObject = flux; await v.play();
       const tr = flux.getVideoTracks()[0], cap = tr.getCapabilities ? tr.getCapabilities().zoom : null; S.auto = false; S.zv = OPTIQUE.z = 1;
-      if (cap && cap.max > cap.min) { S.cap = cap; const c = calib(), v0 = vers ? Math.max(1, cap.min) : (c && c.zoom) || Math.max(1, cap.min); await zoomer(v0); } else { S.cap = null; setZoom(null); }
-      if (!vers && calib()) setZ(calib().Z || PLEIN); else setZ(PLEIN);
+      if (cap && cap.max > cap.min) { S.cap = cap; const c = calib(), v0 = vers && vers !== 'main' ? Math.max(1, cap.min) : (c && c.zoom) || Math.max(1, cap.min); await zoomer(v0); } else { S.cap = null; setZoom(null); }
+      if ((!vers || vers === 'main') && calib()) setZ(calib().Z || PLEIN); else setZ(PLEIN);
       setDim([v.videoWidth, v.videoHeight]); setEtat('on'); LS.set('camOk', true);
       S.n = 0; S.K = S.prec = S.vide = S.ref = null; S.base = []; S.P = null; setInfo(null);
       setEtape(vers || (calib() ? 'controle' : 'cadre')); setMsg('');
@@ -1289,13 +1308,13 @@ const PLEIN = { x: 0, y: 0, s: 1 }, [Z, setZ0] = useState(PLEIN), [D, setD] = us
     } catch (e) { arreter(); setEtat(e.name === 'NotAllowedError' ? 'refus' : e.name === 'NotReadableError' ? 'prise' : 'non'); }
   };
   useEffect(() => { const f = e => { const a = e.acceleration, g = e.rotationRate; if ((a && Math.hypot(a.x || 0, a.y || 0, a.z || 0) > .5) || (g && Math.hypot(g.alpha || 0, g.beta || 0, g.gamma || 0) > 6)) S.secousse = Date.now(); }; window.addEventListener('devicemotion', f); return () => window.removeEventListener('devicemotion', f); }, []);
-  useEffect(() => { S.mort = false; if (LS.get('camOk', false) && calib()) demarrer(face);
+  useEffect(() => { S.mort = false; if (solo) { if (solo === 'main' && calib()) demarrer(face, 'main'); else setEtape('intro'); } else if (LS.get('camOk', false) && calib()) demarrer(face);
     const vis = () => { if (!document.hidden && S.flux && S.flux.getVideoTracks()[0].readyState === 'ended') { arreter(); setEtat('coupe'); } };
     document.addEventListener('visibilitychange', vis);
     return () => { S.mort = true; arreter(); document.removeEventListener('visibilitychange', vis); }; }, []);
   useEffect(() => { if (S.tour != null && tour > S.tour) S.attend = true; else if (tour < S.tour) S.attend = false; S.tour = tour; }, [tour]);
 
-  const garder = (p, q) => { setPts(p); LS.set('calib2', { pts: p, q, mod: S.mod, rot: S.rot, Z: S.Z, zoom: S.zv, main: !!S.main }); S.q = q; };
+  const garder = (p, q) => { setPts(p); LS.set('calib2', { pts: p, q, mod: S.mod, rot: S.rot, Z: S.Z, zoom: S.zv, main: !!S.main, date: Date.now() }); S.q = q; };
   const etatVue = (P, w, h, K, q) => {
     const HH = homography(MARKS, P), o = outOf(HH, w, h), b = [...Array(24)].map((_, i) => proj(HH, 175 * Math.cos(i * Math.PI / 12), 175 * Math.sin(i * Math.PI / 12)));
     const xs = b.map(p => p[0]), ys = b.map(p => p[1]), c = proj(HH, 0, 0), e = o(0, 0, 100); let l = 0, n = 0;
@@ -1425,7 +1444,7 @@ const PLEIN = { x: 0, y: 0, s: 1 }, [Z, setZ0] = useState(PLEIN), [D, setD] = us
     if (e === 'test') { setVuTest(z); dit('Je vois ' + spoken(z)); setMsg(''); return; }
     setCorr(false); setCible(z); setMsg(''); L.onLancer(z, true);
   };
-  const finTest = () => { setVuTest(null); setEtape('jeu'); setMsg('Réglage terminé : lancez !', 'ok'); dit('Réglage terminé. À vous de jouer'); };
+  const finTest = () => { if (solo) { dit('Caméra réglée'); arreter(); return fermer(true); } setVuTest(null); setEtape('jeu'); setMsg('Réglage terminé : lancez !', 'ok'); dit('Réglage terminé. À vous de jouer'); };
 
   const loc = e => { const b = svg.current.getBoundingClientRect(); return [V.x + (e.clientX - b.left) / b.width * V.s, V.y + (e.clientY - b.top) / b.height * V.s]; };
   const surCible = p => { const r = proj(homography(aff.map(q => [q[0] * dim[0], q[1] * dim[1]]), MARKS), p[0] * dim[0], p[1] * dim[1]); return zone(...r); };
@@ -1467,7 +1486,7 @@ const PLEIN = { x: 0, y: 0, s: 1 }, [Z, setZ0] = useState(PLEIN), [D, setD] = us
   useEffect(() => () => { api.current = {}; }, []);
   const P = (x, y) => proj(H, x, y).map(v => v.toFixed(1)).join(' ');
   const cercle = r => 'M' + [...Array(48)].map((_, i) => P(r * Math.cos(i * Math.PI / 24), r * Math.sin(i * Math.PI / 24))).join('L') + 'Z';
-  const u = Math.min(...dim) / 75 * V.s, plein = etape !== 'jeu' && (etat === 'on' || etape === 'intro' || etat === 'att');
+  const u = Math.min(...dim) / 75 * V.s, plein = !!solo || etape !== 'jeu' && (etat === 'on' || etape === 'intro' || etat === 'att');
   const trace = etape === 'verif' || etape === 'main' || (etape === 'cadre' && info && !info.rien), jeu = etape === 'jeu' || etape === 'test';
   const I = info, regles = !I ? [] : I.rien ? [
       [false, I.lum < 45 ? 'Il fait trop sombre pour voir la cible : allumez une lampe dirigée vers elle.' : 'Cible non trouvée : cadrez-la en entier, vide, avec le 20 en haut.'], [I.stable, I.stable ? 'Image stable' : 'L’image bouge : posez l’appareil sur un support.']] : [
@@ -1480,9 +1499,10 @@ const PLEIN = { x: 0, y: 0, s: 1 }, [Z, setZ0] = useState(PLEIN), [D, setD] = us
   const pret = I && !I.rien && I.entiere, tout = regles.length > 2 && regles.every(r => r[0]);
 
   return <div className={'cam' + (plein ? ' plein' : '')}>
-    {plein && <div className="camh"><ol>{ETAPES.map(([k, l], i) => <li key={k} className={k === etape || (k === 'verif' && etape === 'main') || (k === 'cadre' && etape === 'controle') ? 'on' : ''}>{i + 1}. {l}</li>)}</ol><button onClick={() => { setEtape('jeu'); setVuTest(null); if (!calib()) { arreter(); setEtat('off'); } else { setZ(calib().Z || PLEIN); S.main = !!calib().main; setMod(calib().mod || CLASSIQUE); S.rot = calib().rot || 0; setPts(calib().pts); setMsg(''); } }}>Fermer</button></div>}
+    {plein && <div className="camh"><ol>{ETAPES.map(([k, l], i) => <li key={k} className={k === etape || (k === 'verif' && etape === 'main') || (k === 'cadre' && etape === 'controle') ? 'on' : ''}>{i + 1}. {l}</li>)}</ol><button onClick={() => { if (solo) { arreter(); return fermer(false); } setEtape('jeu'); setVuTest(null); if (!calib()) { arreter(); setEtat('off'); } else { setZ(calib().Z || PLEIN); S.main = !!calib().main; setMod(calib().mod || CLASSIQUE); S.rot = calib().rot || 0; setPts(calib().pts); setMsg(''); } }}>Fermer</button></div>}
     {etape === 'intro' && <div className="intro"><h2>Où poser l’appareil</h2><PlanPose />
       <ul><li><b>Sous la cible ou sur le côté</b>, incliné vers elle à 45° environ. Bien en face, les empennages cachent les pointes.</li><li><b>À 40–70 cm</b>, la cible entière dans l’image, et la plus grande possible.</li><li><b>Cible classique ou électronique</b>, de n’importe quelle couleur : l’application mesure ses anneaux.</li><li><b>Sur un support fixe</b> (trépied, étagère, pince). À la main, ça ne peut pas marcher.</li><li><b>Hors de la trajectoire</b>, et à l’abri : une fléchette peut rebondir ou tomber.</li><li><b>Une lumière régulière</b> sur la cible, sans ombre forte ni lampe qui clignote.</li></ul>
+      {['refus', 'prise', 'non'].includes(etat) && <p className="msg att" role="alert">{ERRCAM[etat]}</p>}
       <button className="pr grand" disabled={etat === 'att'} onClick={() => demarrer(face, 'cadre')}>{etat === 'att' ? 'Ouverture…' : 'C’est posé, ouvrir la caméra'}</button></div>}
     <div className="vuec" style={{ display: etat === 'on' && etape !== 'intro' ? '' : 'none' }}><div className="vue" style={{ aspectRatio: dim[0] + '/' + dim[1], '--r': dim[0] / dim[1] }}>
       <video ref={vid} playsInline muted autoPlay style={{ width: 100 / V.s + '%', height: 100 / V.s + '%', left: -V.x / V.s * 100 + '%', top: -V.y / V.s * 100 + '%', maxWidth: 'none' }} />
@@ -1502,8 +1522,9 @@ const PLEIN = { x: 0, y: 0, s: 1 }, [Z, setZ0] = useState(PLEIN), [D, setD] = us
       {etape === 'jeu' && !grand && cible && points.length > 0 && <b className="vu">{cible.s ? label(cible) : 'Raté'}</b>}
     </div></div>
 
-    {etape === 'jeu' && etat !== 'on' && <div className="camoff">
-      <p>{{ refus: 'L’accès à la caméra est refusé. Dans Chrome : cadenas à gauche de l’adresse > Autorisations > Caméra > Autoriser, puis réessayez.', prise: 'La caméra est utilisée par une autre application. Fermez-la puis réessayez.', non: 'Aucune caméra utilisable ici. L’application doit être ouverte par son adresse https, sur un appareil avec caméra.', coupe: 'L’appareil a coupé la caméra. Touchez Activer pour la relancer.', att: 'Ouverture de la caméra…' }[etat] || (calib() ? 'La caméra est réglée. Elle vérifiera que la vue n’a pas changé.' : 'La caméra compte les fléchettes toute seule une fois réglée. L’assistant vous guide en quatre étapes ; comptez quelques minutes la première fois.')}</p>
+    {solo && etape === 'jeu' && ['refus', 'prise', 'non', 'coupe'].includes(etat) && <p className="msg att" role="alert">{ERRCAM[etat]}</p>}
+    {!solo && etape === 'jeu' && etat !== 'on' && <div className="camoff">
+      <p>{ERRCAM[etat] || (calib() ? 'La caméra est réglée. Elle vérifiera que la vue n’a pas changé.' : 'La caméra compte les fléchettes toute seule une fois réglée. L’assistant vous guide en quatre étapes ; comptez quelques minutes la première fois.')}</p>
       <div className="camb">{calib() && <button className="pr" disabled={etat === 'att'} onClick={() => demarrer(face)}>Activer la caméra</button>}<button className={calib() ? '' : 'pr'} disabled={etat === 'att'} onClick={() => { arreter(); setEtat('off'); setEtape('intro'); }}>{calib() ? 'Refaire le réglage' : 'Installer la caméra'}</button></div></div>}
 
     {etat === 'on' && etape !== 'intro' && <div className="pan">
@@ -1620,6 +1641,7 @@ function Jeu({ partie, majPartie, S, setS, quitter, rejouer }) {
         else if (x === 'conseil') { const co = s.c.game === 'x01' && checkout(p.sc, 3 - s.turn.length, s.o.out); Voix.dit(co ? co.map(spoken).join(', ') : `Vise ${spoken(s.G.aim(s, p))}`, true); }
         else if (x === 'micro') { micro.basculer(); Voix.dit('Micro coupé', true); }
         else if (x === 'muet') setS({ ...S, voix: false }); else if (x === 'parle') { setS({ ...S, voix: true }); Voix.dit('Annonces activées', true); }
+        else if (x === 'homme' || x === 'femme') { const n = { ...S, voix: true, genre: x[0], voixNom: '', voixEn: '' }; setS(n); Voix.S = n; Voix.en() ? Voix.ditEn([{ t: 'Game on!', r: .85 }], true) : Voix.dit(x === 'homme' ? 'Voix masculine' : 'Voix féminine', true); }
         else if (x === 'anglais' || x === 'francais') { const n = { ...S, voix: true, style: x === 'anglais' ? 'en' : 'fr' }; setS(n); Voix.S = n; x === 'anglais' ? Voix.ditEn([{ t: 'Game on!', r: .85, p: .85 }], true) : Voix.dit('Annonces en français', true); }
         else if (x === 'cam' || x === 'cible' || x === 'clavier') { if (x !== 'clavier' || !xy) choisir(x); }
         else if (x === 'grand' || x === 'petit') { setPe(x === 'grand'); if (x === 'grand' && mode !== 'cam') choisir('cam'); }
@@ -1687,7 +1709,7 @@ function Regles({ id, fermer }) {
     <div className="rc" key={k}><h2>{R.n || GAMES[k].n}</h2><p className="but">{R.b}</p><ul>{R.d.map((t, i) => <li key={i}>{t}</li>)}</ul><p><b>Bon à savoir :</b> {R.a}</p></div>
   </div></div>;
 }
-const Commandes = () => <table className="res cmd"><tbody>{[['Annule', 'enlève la dernière fléchette'], ['Annule la volée', 'enlève toute la volée'], ['Corrige triple 20', 'remplace la dernière fléchette'], ['Ajoute double 16', 'ajoute une fléchette non vue'], ['Raté', 'compte une fléchette à zéro'], ['Suivant', 'passe au joueur suivant'], ['Score', 'relit tous les scores : « répète », « quel est le score »'], ['À qui le tour', 'dit qui joue'], ['Finition', 'dit quoi viser'], ['Plein écran / Réduire', 'agrandit ou réduit l’image de la cible'], ['Pause / Reprends', 'arrête ou relance la détection'], ['Cible vide', 'remet la caméra à zéro'], ['Refaire le réglage', 'relance l’assistant caméra'], ['Oui / Non', 'répond à l’assistant caméra'], ['Silence / Active les annonces', 'coupe ou remet la voix'], ['Annonces en anglais / en français', 'change d’annonceur'], ['Revanche', 'rejoue, une fois la partie finie'], ['Règles', 'affiche les règles du jeu en cours'], ['Quitter la partie', 'garde la partie et sort'], ['Coupe le micro', 'arrête l’écoute']].map(([a, b]) => <tr key={a}><th>{a}</th><td>{b}</td></tr>)}</tbody></table>;
+const Commandes = () => <table className="res cmd"><tbody>{[['Annule', 'enlève la dernière fléchette'], ['Annule la volée', 'enlève toute la volée'], ['Corrige triple 20', 'remplace la dernière fléchette'], ['Ajoute double 16', 'ajoute une fléchette non vue'], ['Raté', 'compte une fléchette à zéro'], ['Suivant', 'passe au joueur suivant'], ['Score', 'relit tous les scores : « répète », « quel est le score »'], ['À qui le tour', 'dit qui joue'], ['Finition', 'dit quoi viser'], ['Plein écran / Réduire', 'agrandit ou réduit l’image de la cible'], ['Pause / Reprends', 'arrête ou relance la détection'], ['Cible vide', 'remet la caméra à zéro'], ['Refaire le réglage', 'relance l’assistant caméra'], ['Oui / Non', 'répond à l’assistant caméra'], ['Silence / Active les annonces', 'coupe ou remet la voix'], ['Annonces en anglais / en français', 'change d’annonceur'], ['Voix masculine / Voix féminine', 'change la voix'], ['Revanche', 'rejoue, une fois la partie finie'], ['Règles', 'affiche les règles du jeu en cours'], ['Quitter la partie', 'garde la partie et sort'], ['Coupe le micro', 'arrête l’écoute']].map(([a, b]) => <tr key={a}><th>{a}</th><td>{b}</td></tr>)}</tbody></table>;
 function Resultats({ g }) {
   const id = g.c.game, X = id === 'x01', ordre = g.P.map((p, i) => [p, i]).sort((a, b) => (b[1] === g.winner) - (a[1] === g.winner) || g.G.rank(b[0], g) - g.G.rank(a[0], g));
   const cols = X ? [['Reste', p => p.sc], ['Moyenne', avg], ['Finitions', p => `${p.coHit}/${p.coTry}`], ['Top volée', p => Math.max(0, ...p.visits)]] : id === 'cricket' ? [['Points', p => p.sc], ['Touches/tour', p => (p.darts ? p.marks / p.darts * 3 : 0).toFixed(2).replace('.', ',')], ['Fléch.', p => p.darts]] : [['Résultat', p => g.G.big(p, g)], ['Fléch.', p => p.darts]];
@@ -1698,9 +1720,9 @@ function Resultats({ g }) {
 /* ================= préparation d'une partie ================= */
 const CATS = [['jeu', 'Jeux'], ['entrainement', 'Entraînement'], ['precision', 'Précision']];
 const defauts = id => { const o = {}; GAMES[id].o.forEach(q => o[q.k] = q.d); return { ...o, ...LS.get('opt.' + id, {}) }; };
-function Accueil({ parties, lancerPartie, reprendre }) {
+function Accueil({ moi, parties, lancerPartie, reprendre }) {
   const [id, setId] = useState(() => LS.get('jeu', 'x01')), G = GAMES[id], [o, setO] = useState(() => defauts(id)), [js, setJs] = useState(() => LS.get('table', [])), [nom, setNom] = useState(''), [hc, setHc] = useState({}), [regles, setRegles] = useState(null), [err, setErr] = useState('');
-  const connus = useMemo(() => { const m = new Map(); [...parties].sort((a, b) => b.te - a.te).forEach(c => c.players.forEach(p => { if (!p.bot && !m.has(p.name.toLowerCase())) m.set(p.name.toLowerCase(), p.name); })); return [...m.values()].slice(0, 16); }, [parties]);
+  const connus = useMemo(() => { const m = new Map(); [...parties].sort((a, b) => b.te - a.te).forEach(c => c.players.forEach(p => { if (!p.bot && !m.has(p.name.toLowerCase())) m.set(p.name.toLowerCase(), p.name); })); const l = [...m.values()].filter(n => !moi || n.toLowerCase() !== moi.toLowerCase()); return (moi ? [moi, ...l] : l).slice(0, 16); }, [parties, moi]);
   const garde = a => { setJs(a); LS.set('table', a); setErr(''); };
   const choisir = k => { setId(k); setO(defauts(k)); LS.set('jeu', k); setErr(''); };
   const opt = (k, v) => { const n = { ...o, [k]: v }; setO(n); LS.set('opt.' + id, n); };
@@ -1742,7 +1764,7 @@ function Historique({ parties, reprendre, supprimer }) {
     <ul className="hist">{L.slice(0, n).map(c => <li key={c.id} className={c.done ? '' : 'ec'}>
       <button className="tete" aria-expanded={ouv === c.id} onClick={() => setOuv(ouv === c.id ? null : c.id)}><span><b>{gameTitle(c)}</b><small>{dateFr(c.ts)}</small></span><span className="qui">{c.players.map((p, i) => <em key={i} className={c.done && c.win === i ? 'g' : ''}>{p.name} {c.res && c.res[i]}</em>)}</span><span className="et">{c.done ? '' : 'En cours'}</span></button>
       {ouv === c.id && <Detail c={c} />}
-      {ouv === c.id && <div className="acts">{!c.done && <button className="pr" onClick={() => reprendre(c)}>Reprendre</button>}{sup === c.id ? <><button onClick={() => setSup(null)}>Garder</button><button className="dan" onClick={() => { supprimer(c.id); setSup(null); }}>Supprimer définitivement</button></> : <button onClick={() => setSup(c.id)}>Supprimer</button>}</div>}
+      {ouv === c.id && <div className="acts">{!c.done && <button className="pr" onClick={() => reprendre(c)}>Reprendre</button>}{!supprimer ? null : sup === c.id ? <><button onClick={() => setSup(null)}>Garder</button><button className="dan" onClick={() => { supprimer(c.id); setSup(null); }}>Supprimer définitivement</button></> : <button onClick={() => setSup(c.id)}>Supprimer</button>}</div>}
     </li>)}</ul>{L.length > n && <button onClick={() => setN(n + 40)}>Voir plus</button>}
   </main>;
 }
@@ -1789,7 +1811,70 @@ function Stats({ parties }) {
 const jit = (d, i) => { const c = centre(d.s, d.m), a = i * 2.4, r = (i % 7) * (d.m === 1 ? 1.6 : .5); return { x: c.x + Math.cos(a) * r, y: c.y + Math.sin(a) * r }; };
 
 /* ================= réglages ================= */
-function Reglages({ S, setS, parties, importer, sync, synchro }) {
+/* Saisie masquée, avec bouton pour voir */
+function Secret({ id, label, value, onChange, pin, neuf, aide }) {
+  const [vu, setVu] = useState(false);
+  return <label>{label}<span className="sec"><input id={id} type={vu ? 'text' : 'password'} value={value} inputMode={pin ? 'numeric' : undefined} maxLength={pin ? 6 : undefined} autoComplete={neuf ? 'new-password' : pin ? 'current-password' : 'off'} placeholder={aide} onChange={e => onChange(pin ? e.target.value.replace(/\D/g, '') : e.target.value.trim())} /><button type="button" aria-label={(vu ? 'Masquer : ' : 'Afficher : ') + label} onClick={() => setVu(!vu)}>{vu ? 'Masquer' : 'Afficher'}</button></span></label>;
+}
+const idDe = n => n.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '.').replace(/^\.|\.$/g, '').slice(0, 20);
+const ROLES = { admin: 'Administrateur', joueur: 'Joueur' };
+
+function Compte({ S, setS, ses, setSes, appel, sync, synchro }) {
+  const [vue, setVue] = useState(S.code && !ses ? 'code' : 'login'), [f, setF] = useState({ id: '', pin: '', nom: '', pin2: '', anc: '' }), [msg, setMsg] = useState(''), [occ, setOcc] = useState(false), [L, setL] = useState(null), [ed, setEd] = useState(null), [sup, setSup] = useState('');
+  const c = (k, v) => setF(a => ({ ...a, [k]: v })), vide = { id: '', pin: '', nom: '', pin2: '', anc: '' };
+  const faire = async fn => { setOcc(true); setMsg(''); try { await fn(); } catch (e) { setMsg('Échec : ' + e.message + '.'); } setOcc(false); };
+  const entrer = async (id, pin) => { const j = await appel('login', { id, pin }, true); setSes({ jeton: j.jeton, user: j.user }); setS({ ...S, code: '' }); setF(vide); LS.set('depuis', 0); setMsg(''); setTimeout(synchro, 50); };
+  const adresse = <label>Adresse de l’application web<input id="url" type="url" value={S.url} onChange={e => { setS({ ...S, url: e.target.value.trim() }); LS.set('depuis', 0); }} placeholder="https://script.google.com/macros/s/…/exec" /></label>;
+  const liste = () => faire(async () => setL((await appel('users')).users));
+  const pinOk = (a, b) => { if (!/^\d{6}$/.test(a)) throw new Error('le code PIN doit avoir 6 chiffres'); if (a !== b) throw new Error('les deux codes PIN sont différents'); };
+
+  if (!ses) return <section><h2>Compte et partage</h2><p>Connectez-vous pour partager les parties entre appareils par Google Sheets. Sans compte, vous pouvez jouer : tout reste sur cet appareil.</p>
+    <div className="seg ong">{[['login', 'Se connecter'], ['creer', 'Premier compte'], ['code', 'Code du script']].map(([k, l]) => <button key={k} className={vue === k ? 'on' : ''} aria-pressed={vue === k} onClick={() => { setVue(k); setMsg(''); }}>{l}</button>)}</div>
+    {adresse}
+    {vue === 'login' && <form onSubmit={e => { e.preventDefault(); faire(() => entrer(f.id, f.pin)); }}>
+      <label>Identifiant<input id="ident" value={f.id} autoComplete="username" autoCapitalize="none" onChange={e => c('id', e.target.value)} /></label><Secret id="pin" pin label="Code PIN (6 chiffres)" value={f.pin} onChange={v => c('pin', v)} />
+      <button className="pr" disabled={occ || !S.url || !f.id || f.pin.length !== 6}>{occ ? 'Connexion…' : 'Se connecter'}</button></form>}
+    {vue === 'creer' && <form onSubmit={e => { e.preventDefault(); faire(async () => { pinOk(f.pin, f.pin2); await appel('user', { neuf: true, garderPin: true, pin: f.pin, user: { id: f.id, nom: f.nom, role: 'admin' } }); await entrer(f.id, f.pin); }); }}>
+      <p>À faire une seule fois, par le propriétaire du Google Sheets. Le code du script est ensuite effacé de cet appareil.</p>
+      <Secret id="code" label="Code du script (ligne CODE)" value={S.code} onChange={v => setS({ ...S, code: v })} />
+      <label>Nom affiché<input id="cnom" value={f.nom} maxLength="18" onChange={e => setF(a => ({ ...a, nom: e.target.value, id: !a.id || a.id === idDe(a.nom) ? idDe(e.target.value) : a.id }))} /></label>
+      <label>Identifiant<input id="ident" value={f.id} autoComplete="username" autoCapitalize="none" onChange={e => c('id', e.target.value)} /></label>
+      <Secret id="pin" pin neuf label="Code PIN (6 chiffres)" value={f.pin} onChange={v => c('pin', v)} /><Secret id="pin2" pin neuf label="Répétez le code PIN" value={f.pin2} onChange={v => c('pin2', v)} />
+      <button className="pr" disabled={occ || !S.url || !S.code || !f.nom || !f.id}>{occ ? 'Création…' : 'Créer le compte administrateur'}</button></form>}
+    {vue === 'code' && <><Secret id="code" label="Code du script (ligne CODE)" value={S.code} onChange={v => setS({ ...S, code: v })} /><p>Ce code donne tous les droits. Préférez un compte sur les appareils partagés.</p><button className="pr" onClick={synchro} disabled={!S.url || !S.code}>Synchroniser maintenant</button></>}
+    <p className="err" role="alert">{msg}</p><p role="status">{sync}</p></section>;
+
+  const admin = ses.user.role === 'admin';
+  return <section><h2>Compte et partage</h2><p className="moi"><b>{ses.user.nom}</b> {ROLES[ses.user.role]} · {ses.user.id}</p>
+    {(ses.user.chg || vue === 'pin') && <form className="cadre" onSubmit={e => { e.preventDefault(); faire(async () => { pinOk(f.pin, f.pin2); const j = await appel('pin', { ancien: f.anc, nouveau: f.pin }); setSes({ ...ses, user: j.user }); setF(vide); setVue('login'); setMsg('Code PIN changé.'); }); }}>
+      <p>{ses.user.chg ? 'Votre code PIN est provisoire : choisissez le vôtre.' : 'Changer mon code PIN'}</p><Secret id="anc" pin label="Code PIN actuel" value={f.anc} onChange={v => c('anc', v)} /><Secret id="pin" pin neuf label="Nouveau code PIN" value={f.pin} onChange={v => c('pin', v)} /><Secret id="pin2" pin neuf label="Répétez le nouveau code" value={f.pin2} onChange={v => c('pin2', v)} /><button className="pr" disabled={occ}>Enregistrer</button></form>}
+    <div className="puces"><button className="pr" onClick={synchro}>Synchroniser</button>{!ses.user.chg && <button onClick={() => { setVue(vue === 'pin' ? 'login' : 'pin'); setF(vide); setMsg(''); }}>Changer mon PIN</button>}<button onClick={() => { appel('logout').catch(RIEN); setSes(null); setL(null); setVue('login'); }}>Se déconnecter</button>{admin && <button onClick={() => L ? setL(null) : liste()}>{L ? 'Fermer les utilisateurs' : 'Gérer les utilisateurs'}</button>}</div>
+    <p role="status">{sync}</p><p className="err" role="alert">{msg}</p>
+    {admin && L && <div className="users"><ul>{L.map(x => <li key={x.id}><div><b>{x.nom}</b><small>{x.id} · {ROLES[x.role]}{x.actif ? '' : ' · désactivé'}{x.bloque ? ' · bloqué 15 min' : ''}{x.chg ? ' · PIN provisoire' : ''}</small></div><button onClick={() => { setEd({ ...x, pin: '' }); setSup(''); setMsg(''); }}>Modifier</button></li>)}</ul>
+      {!ed && <button onClick={() => { setEd({ neuf: true, id: '', nom: '', role: 'joueur', actif: true, pin: '' }); setMsg(''); }}>Ajouter un utilisateur</button>}
+      {ed && <form className="cadre" onSubmit={e => { e.preventDefault(); faire(async () => { const j = await appel('user', { neuf: !!ed.neuf, pin: ed.pin || undefined, user: { id: ed.id, nom: ed.nom, role: ed.role, actif: ed.actif } }); setL(j.users); setEd(null); setMsg(ed.pin && ed.id === ses.user.id ? 'Votre PIN a changé : reconnectez-vous.' : 'Enregistré.'); }); }}>
+        <p>{ed.neuf ? 'Nouvel utilisateur' : `Modifier ${ed.nom}`}</p>
+        <label>Nom affiché<input id="unom" value={ed.nom} maxLength="18" onChange={e => setEd({ ...ed, nom: e.target.value, id: ed.neuf && (!ed.id || ed.id === idDe(ed.nom)) ? idDe(e.target.value) : ed.id })} /></label>
+        {ed.neuf && <label>Identifiant<input id="uid" value={ed.id} autoCapitalize="none" autoComplete="off" onChange={e => setEd({ ...ed, id: e.target.value })} /></label>}
+        <fieldset><legend>Rôle</legend><div className="seg">{Object.keys(ROLES).map(k => <button type="button" key={k} className={ed.role === k ? 'on' : ''} aria-pressed={ed.role === k} onClick={() => setEd({ ...ed, role: k })}>{ROLES[k]}</button>)}</div></fieldset>
+        <Secret id="upin" pin neuf label={ed.neuf ? 'Code PIN provisoire' : 'Nouveau PIN provisoire (facultatif)'} value={ed.pin} onChange={v => setEd({ ...ed, pin: v })} />
+        {!ed.neuf && <label className="case"><input type="checkbox" checked={ed.actif} onChange={e => setEd({ ...ed, actif: e.target.checked })} /><span>Compte actif</span></label>}
+        <div className="puces"><button className="pr" disabled={occ}>Enregistrer</button><button type="button" onClick={() => setEd(null)}>Annuler</button>{!ed.neuf && ed.id !== ses.user.id && <button type="button" className={sup === ed.id ? 'dan' : ''} onClick={() => sup !== ed.id ? setSup(ed.id) : faire(async () => { setL((await appel('userSup', { id: ed.id })).users); setEd(null); setSup(''); })}>{sup === ed.id ? 'Confirmer la suppression' : 'Supprimer'}</button>}</div></form>}</div>}
+  </section>;
+}
+
+/* Réglage de la caméra hors partie */
+function ReglageCamera({ S }) {
+  const [c, setC] = useState(() => LS.get('calib2', null)), [solo, setSolo] = useState(''), [note, setNote] = useState(''), [face, setFace] = useState(() => LS.get('face', 'environment'));
+  const fin = ok => { setSolo(''); setC(LS.get('calib2', null)); setFace(LS.get('face', 'environment')); setNote(ok ? 'Caméra réglée. Elle démarrera toute seule dans l’onglet Caméra de vos parties.' : ''); };
+  return <div className="rcam"><p className="moi">{c ? <><b>Caméra réglée</b> {c.date ? 'le ' + dateFr(c.date) : ''} · cible {c.mod && c.mod.gen ? 'électronique ou à anneaux mesurés' : 'classique'}</> : <b>Caméra pas encore réglée</b>}</p>
+    <div className="puces"><button className="pr" onClick={() => { setNote(''); setSolo('intro'); }}>{c ? 'Refaire le réglage' : 'Régler la caméra'}</button>{c && <button onClick={() => { setNote(''); setSolo('main'); }}>Ajuster les limites</button>}{c && <button onClick={() => { try { localStorage.removeItem('flech.calib2'); } catch (e) {} setC(null); setNote('Réglage effacé.'); }}>Effacer le réglage</button>}</div>
+    <fieldset><legend>Caméra utilisée</legend><div className="seg">{[['environment', 'Arrière'], ['user', 'Avant']].map(([k, l]) => <button key={k} className={face === k ? 'on' : ''} aria-pressed={face === k} onClick={() => { if (k !== face) { LS.set('face', k); setFace(k); setNote(c ? 'Caméra changée : refaites le réglage.' : ''); } }}>{l}</button>)}</div></fieldset>
+    <p role="status">{note}</p>
+    {solo && <Camera solo={solo} fermer={fin} api={{ current: {} }} onActif={RIEN} onGrand={RIEN} onLancer={RIEN} onRemplacer={RIEN} onRetrait={RIEN} tour={0} nb={0} points={[]} seuil={S.sens} prud={S.prud} robot={false} suivant="" />}</div>;
+}
+
+function Reglages({ compte, S, setS, parties, importer }) {
   const [voix, setVoix] = useState(Voix.liste()), [voixE, setVoixE] = useState(Voix.listeEn()), [note, setNote] = useState('');
   useEffect(() => { const t = setTimeout(() => { setVoix(Voix.liste()); setVoixE(Voix.listeEn()); }, 600); return () => clearTimeout(t); }, []);
   const u = (k, v) => setS({ ...S, [k]: v });
@@ -1798,17 +1883,16 @@ function Reglages({ S, setS, parties, importer, sync, synchro }) {
   const lire = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const n = importer(JSON.parse(await f.text())); setNote(`${n} partie(s) ajoutée(s).`); } catch (x) { setNote('Ce fichier n’est pas une sauvegarde de l’application.'); } };
   const Case = (k, l) => <label className="case"><input type="checkbox" checked={!!S[k]} onChange={e => u(k, e.target.checked)} /><span>{l}</span></label>;
   return <main className="reg"><h1>Réglages</h1>
-    <section><h2>Annonces</h2><fieldset><legend>Annonceur</legend><div className="seg">{[['fr', 'Français'], ['en', 'Anglais, style championnat']].map(([k, l]) => <button key={k} className={S.style === k ? 'on' : ''} aria-pressed={S.style === k} onClick={() => u('style', k)}>{l}</button>)}</div></fieldset>{Case('voix', 'Annoncer les scores à voix haute')}{Case('suivant', 'Appeler le joueur suivant par son nom')}{Case('conseil', 'Dire la finition possible')}{Case('chaque', 'Annoncer chaque fléchette')}
-      {S.style === 'en' ? <><label>Voix anglaise<select id="voixen" value={S.voixEn} onChange={e => u('voixEn', e.target.value)}><option value="">Voix britannique par défaut</option>{voixE.map(v => <option key={v.name} value={v.name}>{v.name} ({v.lang})</option>)}</select></label>{!voixE.length && <p>Aucune voix anglaise sur cet appareil. Ajoutez « Anglais (Royaume-Uni) » dans les réglages de synthèse vocale du téléphone.</p>}
-      <label>Voix plus grave ou plus aiguë<input id="grave" type="range" min=".5" max="1.3" step=".05" value={S.grave} onChange={e => u('grave', +e.target.value)} /></label></> : <label>Voix<select id="voix" value={S.voixNom} onChange={e => u('voixNom', e.target.value)}><option value="">Voix française par défaut</option>{voix.map(v => <option key={v.name}>{v.name}</option>)}</select></label>}
+    {compte}
+    <section><h2>Caméra</h2><ReglageCamera S={S} /><fieldset><legend>Confirmation avant de compter une fléchette</legend><div className="seg">{[[0, 'Rapide'], [1, 'Normale'], [2, 'Prudente']].map(([k, l]) => <button key={k} className={(S.prud ?? 1) === k ? 'on' : ''} aria-pressed={(S.prud ?? 1) === k} onClick={() => u('prud', k)}>{l}</button>)}</div></fieldset><label>Sensibilité de la détection<input id="thr" type="range" min="14" max="50" step="2" value={64 - S.sens} onChange={e => u('sens', 64 - e.target.value)} /></label><p>Augmentez si des fléchettes ne sont pas vues ; baissez si des ombres comptent comme des fléchettes.</p></section>
+    <section><h2>Annonces</h2><fieldset><legend>Annonceur</legend><div className="seg">{[['fr', 'Français'], ['en', 'Anglais, style championnat']].map(([k, l]) => <button key={k} className={S.style === k ? 'on' : ''} aria-pressed={S.style === k} onClick={() => u('style', k)}>{l}</button>)}</div></fieldset>
+      <fieldset><legend>Type de voix</legend><div className="seg">{[['h', 'Masculine'], ['f', 'Féminine']].map(([k, l]) => <button key={k} className={S.genre === k ? 'on' : ''} aria-pressed={S.genre === k} onClick={() => setS({ ...S, genre: k, voixNom: '', voixEn: '' })}>{l}</button>)}</div>
+        {!(S.style === 'en' ? S.voixEn : S.voixNom) && (S.style === 'en' ? voixE : voix).length > 0 && !(S.style === 'en' ? voixE : voix).some(v => sexeVoix(v) === S.genre) && <p className="nt">Je ne trouve pas de voix {S.genre === 'h' ? 'masculine' : 'féminine'} sur cet appareil : la voix disponible sera rendue plus {S.genre === 'h' ? 'grave' : 'aiguë'}. Pour une vraie voix, ajoutez-en une dans la synthèse vocale du téléphone.</p>}</fieldset>{Case('voix', 'Annoncer les scores à voix haute')}{Case('suivant', 'Appeler le joueur suivant par son nom')}{Case('conseil', 'Dire la finition possible')}{Case('chaque', 'Annoncer chaque fléchette')}
+      {S.style === 'en' ? <><label>Voix anglaise<select id="voixen" value={S.voixEn} onChange={e => u('voixEn', e.target.value)}><option value="">Automatique, selon le type choisi</option>{voixE.map(v => <option key={v.name} value={v.name}>{v.name} ({v.lang}){({ h: ', homme', f: ', femme' })[sexeVoix(v)]}</option>)}</select></label>{!voixE.length && <p>Aucune voix anglaise sur cet appareil. Ajoutez « Anglais (Royaume-Uni) » dans les réglages de synthèse vocale du téléphone.</p>}
+      <label>Voix plus grave ou plus aiguë<input id="grave" type="range" min=".5" max="1.3" step=".05" value={S.grave} onChange={e => u('grave', +e.target.value)} /></label></> : <label>Voix<select id="voix" value={S.voixNom} onChange={e => u('voixNom', e.target.value)}><option value="">Automatique, selon le type choisi</option>{voix.map(v => <option key={v.name} value={v.name}>{v.name}{({ h: ', homme', f: ', femme' })[sexeVoix(v)]}</option>)}</select></label>}
       <label>Vitesse<input id="debit" type="range" min=".7" max="1.5" step=".05" value={S.debit} onChange={e => u('debit', +e.target.value)} /></label>
       <button onClick={() => { Voix.S = S; S.style === 'en' ? Voix.ditEn([{ t: 'One hundred and eighty!', r: .68, p: .8 }, { t: 'You require 40.', r: .95 }, { t: 'Game shot, and the match!', r: .8, p: .85 }], true) : Voix.dit('Joueur 1, cent quarante, reste 361. Joueur 2, à toi.', true); }}>Écouter un exemple</button></section>
     <section><h2>Commandes vocales</h2><p>Touchez « Micro » une fois pendant une partie : il se rallumera tout seul aux suivantes. Quand la caméra compte, un numéro seul est ignoré, pour que vos conversations ne changent pas le score.</p><Commandes /></section>
-    <section><h2>Caméra</h2><fieldset><legend>Confirmation avant de compter une fléchette</legend><div className="seg">{[[0, 'Rapide'], [1, 'Normale'], [2, 'Prudente']].map(([k, l]) => <button key={k} className={(S.prud ?? 1) === k ? 'on' : ''} aria-pressed={(S.prud ?? 1) === k} onClick={() => u('prud', k)}>{l}</button>)}</div></fieldset><label>Sensibilité de la détection<input id="thr" type="range" min="14" max="50" step="2" value={64 - S.sens} onChange={e => u('sens', 64 - e.target.value)} /></label><p>Augmentez si des fléchettes ne sont pas vues ; baissez si des ombres comptent comme des fléchettes.</p></section>
-    <section><h2>Google Sheets</h2><p>Collez l’adresse de déploiement de l’Apps Script pour partager les parties entre appareils. Sans elle, tout reste sur cet appareil.</p>
-      <label>Adresse de l’application web<input id="url" type="url" value={S.url} onChange={e => u('url', e.target.value.trim())} placeholder="https://script.google.com/macros/s/…/exec" /></label>
-      <label>Code d’accès<input id="code" value={S.code} onChange={e => u('code', e.target.value.trim())} autoComplete="off" placeholder="Celui de la ligne CODE du script" /></label>
-      <button className="pr" onClick={synchro} disabled={!S.url}>Synchroniser maintenant</button><p role="status">{sync}</p></section>
     <section><h2>Sauvegarde</h2><div className="puces"><button onClick={() => fichier('flechettes-sauvegarde.json', JSON.stringify({ app: 'flechettes', parties }), 'application/json')}>Sauvegarder (JSON)</button><button onClick={csv}>Exporter pour Excel (CSV)</button><label className="btn">Restaurer<input type="file" accept=".json,application/json" onChange={lire} /></label></div><p role="status">{note}</p></section>
   </main>;
 }
@@ -1819,16 +1903,24 @@ function App() {
   Voix.S = S; const R = useRef(parties); const SR = useRef(S); SR.current = S;
   const setS = s => { setS0(s); LS.set('reglages', s); }, setVue = v => { setVue0(v); LS.set('vue', v); }, setJeu = v => { setJeu0(v); LS.set('encours', v); };
   const setP = f => { R.current = f(R.current); if (!LS.set('parties', R.current)) setPlein(true); setP0(R.current); };
+  const [ses, setSes0] = useState(() => LS.get('session', null)), SE = useRef(ses); const setSes = x => { SE.current = x; setSes0(x); LS.set('session', x); };
+  const appel = useCallback(async (action, d = {}, sans) => {
+    const { url, code } = SR.current;
+    if (!/^https:\/\/script\.google\.com\//.test(url)) throw new Error('l’adresse doit commencer par https://script.google.com/');
+    if (!navigator.onLine) throw new Error('pas de réseau');
+    const acces = sans ? {} : SE.current ? { jeton: SE.current.jeton } : { code };
+    const r = await fetch(url, { method: 'POST', body: JSON.stringify({ action, ...d, ...acces }) }), j = await r.json();
+    if (!j.ok) { if (j.deco && SE.current) setSes(null); throw new Error(action === 'login' && /code d'accès/.test(j.erreur) ? 'le script Google est ancien : collez la nouvelle version et redéployez-la' : j.erreur || 'réponse inattendue'); }
+    return j;
+  }, []);
   const occ = useRef(false), minut = useRef(0);
   const synchro = useCallback(async () => {
-    const { url, code } = SR.current; if (!url || occ.current) return;
-    if (!/^https:\/\/script\.google\.com\//.test(url)) return setSync('L’adresse doit commencer par https://script.google.com/');
+    const { url, code } = SR.current; if (!url || occ.current || (!SE.current && !code)) return;
     if (!navigator.onLine) return setSync('Hors ligne : envoi au retour du réseau.');
     occ.current = true; setSync('Synchronisation…');
     const envoi = R.current.filter(p => p.ev && !p.sy).slice(0, 60), sup = LS.get('sup', []);
     try {
-      const r = await fetch(url, { method: 'POST', body: JSON.stringify({ action: 'sync', code, parties: envoi.map(({ sy, ...p }) => p), sup, depuis: LS.get('depuis', 0) }) });
-      const j = await r.json(); if (!j.ok) throw new Error(j.erreur || 'réponse inattendue');
+      const j = await appel('sync', { parties: envoi.map(({ sy, ...p }) => p), sup, depuis: LS.get('depuis', 0) });
       const env = new Map(envoi.map(p => [p.id, p.te]));
       setP(L => { const m = new Map(L.map(p => [p.id, env.has(p.id) && env.get(p.id) === p.te ? { ...p, sy: 1 } : p]));
         const mort = new Set(LS.get('sup', [])); j.parties.forEach(p => { const a = m.get(p.id); if (!mort.has(p.id) && GAMES[p.game] && (!a || (a.sy && p.te > a.te))) m.set(p.id, { ...p, sy: 1 }); }); j.sup.forEach(i => m.delete(i)); return [...m.values()]; });
@@ -1849,7 +1941,7 @@ function App() {
   if (c) return <Jeu key={c.id} partie={c} majPartie={maj} S={S} setS={setS} quitter={() => { setJeu(null); synchro(); }} rejouer={rejouer} />;
   return <><nav className="menu">{[['jouer','Jouer'],['parties','Parties'],['joueurs','Joueurs'],['reglages','Réglages']].map(([k, l]) => <button key={k} className={vue === k ? 'on' : ''} aria-current={vue === k ? 'page' : undefined} onClick={() => setVue(k)}>{l}</button>)}</nav>
     {plein && <p className="alerte" role="alert">La mémoire de l’appareil est pleine ou bloquée : les dernières parties ne sont pas gardées. Faites une sauvegarde dans Réglages.</p>}
-    {vue === 'parties' ? <Historique parties={parties} reprendre={p => setJeu(p.id)} supprimer={supprimer} /> : vue === 'joueurs' ? <Stats parties={parties} /> : vue === 'reglages' ? <Reglages S={S} setS={setS} parties={parties} importer={importer} sync={sync} synchro={synchro} /> : <Accueil parties={parties} lancerPartie={lancer} reprendre={p => setJeu(p.id)} />}</>;
+    {vue === 'parties' ? <Historique parties={parties} reprendre={p => setJeu(p.id)} supprimer={ses && ses.user.role !== 'admin' ? null : supprimer} /> : vue === 'joueurs' ? <Stats parties={parties} /> : vue === 'reglages' ? <Reglages compte={<Compte S={S} setS={setS} ses={ses} setSes={setSes} appel={appel} sync={sync} synchro={synchro} />} S={S} setS={setS} parties={parties} importer={importer} /> : <Accueil moi={ses && ses.user.nom} parties={parties} lancerPartie={lancer} reprendre={p => setJeu(p.id)} />}</>;
 }
 ReactDOM.createRoot(document.getElementById('app')).render(<App />);
 </script>

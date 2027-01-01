@@ -99,6 +99,10 @@ fieldset{border:0;padding:0;margin:0 0 18px}legend{padding:0;margin-bottom:8px;c
 .jeu header .hr{background:none;color:#fff;font:inherit;min-height:0;padding:0 4px}.hr u{font:600 13px/1 Barlow,sans-serif;margin-left:8px;text-underline-offset:3px;white-space:nowrap}.rb{margin-bottom:18px}.tr{margin-bottom:20px}
 .nt{margin:10px 0 0;font-size:15px}
 .sec{display:flex;gap:6px;margin-top:6px}.reg .sec input{margin:0;flex:1}.sec button{flex:none}.moi{font-size:18px;max-width:none}.moi b{font-size:21px;margin-right:6px}.ong{margin-bottom:16px}.rcam{margin-bottom:22px}.rcam fieldset{margin:16px 0 0}.reg form .pr{margin-top:2px}.cadre{background:var(--pan);border-radius:12px;padding:16px;margin:12px 0}.users{margin-top:14px}.users ul{list-style:none;padding:0;margin:0 0 12px}.users li{display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--pan2);padding:8px 0}.users li div{flex:1}.users small{display:block;color:var(--dou);font-size:14px;overflow-wrap:anywhere}
+.cams{display:flex;gap:6px;align-items:flex-end;margin-bottom:8px}.cams label{flex:1;font-size:15px}.cams select{margin-top:4px}.cams button{flex:none;min-height:46px}.reg .cams{margin-top:16px}.reg .cams label{margin:0}.nc{margin:0 0 8px;font-size:15px;font-weight:600;max-width:none}
+.sat{height:100%;height:100dvh;display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}.sat header{display:flex;gap:10px;align-items:end;padding:8px 10px;background:var(--rou)}.sat header div{flex:1}.sat header b{font-size:18px;display:block}.sat header small{font-size:14px;display:block;line-height:1.3}.sat header label{font-size:13px;width:96px}.sat header input{padding:6px 8px}.satc{flex:1;min-height:0;padding:8px}
+.qr{width:min(260px,100%);display:block;border-radius:8px;margin:0 0 12px}.cj{font-size:20px;white-space:nowrap}.tels{list-style:none;padding:0;margin:14px 0 0}.tels li{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--pan2)}.tels .ok{background:#0b7a4b;border-radius:5px;padding:0 10px}.equipe form{margin-top:16px}
+.eqv{margin:0;font-size:14px;max-width:none;display:flex;gap:8px;align-items:center;flex:none}.eqv button{margin-left:auto;font-size:14px;min-height:36px;padding:4px 10px}.grand .eqv{position:absolute;z-index:3;left:8px;right:8px;bottom:calc(150px + env(safe-area-inset-bottom));background:#121111cc;border-radius:8px;padding:4px 8px}@media(orientation:landscape){.grand .eqv{right:auto;width:calc(var(--col) - 8px);bottom:calc(200px + env(safe-area-inset-bottom));flex-wrap:wrap}}
 </style></head><body>
 <div id="app"><p class="charge">Préparation de la cible…</p></div>
 <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js" crossorigin></script>
@@ -1122,6 +1126,49 @@ function suivre(K, pts, mod, v = [0, 0], portee = .075) {
 }
 /* Tourne les repères de n secteurs */
 function tourner(pts, n) { const H = homography(MARKS, pts), a = n * Math.PI / 10; return MARKS.map(([x, y]) => proj(H, x*Math.cos(a) - y*Math.sin(a), x*Math.sin(a) + y*Math.cos(a))); }
+
+/* ================= plusieurs caméras ================= */
+/* Chaque caméra situe mal la pointe dans le sens de la fléchette vue de biais, et bien en travers.
+   On combine donc les mesures avec cette incertitude : deux angles différents se corrigent l'un l'autre.
+   o = {x, y (mm, avant normalisation), ux, uy : direction pointe → empennage projetée sur la cible, q : confiance} */
+function fusionner(L) {
+  const cov = o => { const a = 49, c = 6.25, {ux, uy} = o; return [a*ux*ux + c*uy*uy, (a-c)*ux*uy, a*uy*uy + c*ux*ux]; };
+  const accordes = (p, q) => { const A = cov(p), B = cov(q), a = A[0]+B[0], b = A[1]+B[1], d = A[2]+B[2], k = a*d - b*b, x = p.x-q.x, y = p.y-q.y; return (d*x*x - 2*b*x*y + a*y*y) / k < 14; };
+  const groupes = [];
+  for (let m = 1; m < 1 << L.length; m++) { const g = L.filter((_, i) => m >> i & 1); if (g.every((p, i) => g.slice(i+1).every(q => accordes(p, q)))) groupes.push(g); }
+  const poids = g => g.length * 10 + g.reduce((s, o) => s + o.q, 0), g = groupes.sort((a, b) => poids(b) - poids(a))[0];
+  let a = 0, b = 0, d = 0, x = 0, y = 0;
+  for (const o of g) { const C = cov(o), k = C[0]*C[2] - C[1]*C[1], i = C[2]/k*o.q, j = -C[1]/k*o.q, l = C[0]/k*o.q; a += i; b += j; d += l; x += i*o.x + j*o.y; y += j*o.x + l*o.y; }
+  const k = a*d - b*b; return {x:(d*x - b*y)/k, y:(a*y - b*x)/k, n:g.length, doute:g.length === 1 && L.length > 1};
+}
+/* Rassemble ce que voient les caméras et décide une seule fois par fléchette.
+   sources() : caméras en service ; tour() : numéro de la volée en cours ; attente : délai laissé aux autres caméras */
+class Equipe {
+  constructor({sources, tour, compter, suivant, attente = 1300}) { Object.assign(this, {sources, tour, compter, suivant, attente}); this.raz(); }
+  raz() { clearTimeout(this.t); clearTimeout(this.tr); this.att = []; this.faits = []; this.ret = new Set(); this.v = this.tour(); }
+  sync() { if (this.v !== this.tour()) this.raz(); }
+  vu(src, o, tour) {
+    this.sync(); if (tour !== this.v) return 'ancien';
+    const pres = (f, r) => Math.hypot(f.x - o.x, f.y - o.y) < r && !f.src.has(src);
+    const f = this.faits.find(f => pres(f, 25)); if (f) { f.src.add(src); return 'deja'; } // même fléchette, vue plus tard par une autre caméra
+    const k = this.att.find(k => !k.src.has(src) && k.L.some(p => Math.hypot(p.x - o.x, p.y - o.y) < 60));
+    if (k) { k.L.push(o); k.src.add(src); } else this.att.push({L:[o], src:new Set([src]), t:Date.now()});
+    this.voir(); return 'pris';
+  }
+  voir() {
+    clearTimeout(this.t); this.sync(); const n = Math.max(1, this.sources()), now = Date.now();
+    for (const k of [...this.att]) if (k.src.size >= n || now - k.t >= this.attente - 5) {
+      this.att.splice(this.att.indexOf(k), 1); const r = fusionner(k.L); this.faits.push({x:r.x, y:r.y, src:k.src}); const v = this.v; this.compter(r, k.L); if (this.tour() !== v) return this.raz();
+    }
+    if (this.att.length) this.t = setTimeout(() => this.voir(), Math.max(20, this.attente - (Date.now() - Math.min(...this.att.map(k => k.t)))));
+  }
+  /* fléchettes retirées : on attend la moitié des caméras, ou un court délai */
+  retire(src, tour) {
+    this.sync(); if (tour !== this.v) return; this.ret.add(src);
+    const fin = () => { clearTimeout(this.tr); if (this.v !== this.tour()) return this.raz(); for (const k of this.att) k.t = 0; this.voir(); if (this.v !== this.tour()) return this.raz(); this.suivant(); this.raz(); };
+    if (this.ret.size * 2 > this.sources()) fin(); else { clearTimeout(this.tr); this.tr = setTimeout(fin, 1500); }
+  }
+}
 </script>
 <script type="text/babel" data-presets="react">
 const { useState, useEffect, useRef, useMemo, useCallback } = React;
@@ -1267,9 +1314,22 @@ const PlanPose = () => <svg viewBox="0 0 380 232" className="plan" role="img" ar
   <g transform="rotate(38 228 180)"><rect x="222" y="146" width="11" height="66" rx="4" fill="#fff" /><circle cx="233" cy="158" r="3.4" fill="#121111" /></g><path d="M176 220h84" stroke="#c4bfba" strokeWidth="5" /><path d="M214 200l-10 20" stroke="#c4bfba" strokeWidth="5" />
   <g fill="#fff" fontSize="15" fontWeight="600"><text x="10" y="76">Trajectoire des fléchettes</text><text x="326" y="26" textAnchor="end">Cible</text><text x="158" y="172" textAnchor="end">Téléphone ou</text><text x="158" y="190" textAnchor="end">tablette, incliné</text><text x="276" y="200">40 à</text><text x="276" y="218">70 cm</text></g></svg>;
 
+/* Caméras de l'appareil : 'environment', 'user', ou l'identifiant d'un objectif précis */
+const objectif = f => f === 'environment' || f === 'user' ? { facingMode: f } : { deviceId: { exact: f } };
+const estAvant = l => /front|avant|user|selfie|facetime/i.test(l);
+function nommer(L) {
+  const n = L.map((d, i) => { const l = d.label || ''; return !l ? `Caméra ${i + 1}` : estAvant(l) ? 'Avant' : /ultra/i.test(l) ? 'Arrière ultra grand-angle' : /t[eé]l[eé]/i.test(l) ? 'Arrière téléobjectif' : /dual|triple|double/i.test(l) ? 'Arrière combinée' : /back|arri[eè]re|rear|environment/i.test(l) ? 'Arrière' : l.slice(0, 40); });
+  return L.map((d, i) => ({ id: d.deviceId, label: d.label || '', avant: estAvant(d.label || ''), nom: n.filter(x => x === n[i]).length > 1 ? `${n[i]} ${n.slice(0, i + 1).filter(x => x === n[i]).length}` : n[i] }));
+}
+async function listerCameras() { try { const L = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput' && d.deviceId); return nommer(L); } catch (e) { return []; } }
+function ChoixCamera({ id, liste, valeur, onChoix }) {
+  const connu = liste.some(c => c.id === valeur);
+  return <label>Caméra utilisée<select id={id} value={valeur} onChange={e => onChoix(e.target.value)}><option value="environment">Arrière, choisie par le téléphone</option><option value="user">Avant, choisie par le téléphone</option>{liste.length > 1 && liste.map(c => <option key={c.id} value={c.id}>{c.nom}</option>)}{(!connu || liste.length < 2) && valeur !== 'environment' && valeur !== 'user' && <option value={valeur}>Caméra enregistrée</option>}</select></label>;
+}
+
 const ERRCAM = { refus: 'L’accès à la caméra est refusé. Dans Chrome : cadenas à gauche de l’adresse > Autorisations > Caméra > Autoriser, puis réessayez.', prise: 'La caméra est utilisée par une autre application. Fermez-la puis réessayez.', non: 'Aucune caméra utilisable ici. L’application doit être ouverte par son adresse https, sur un appareil avec caméra.', coupe: 'L’appareil a coupé la caméra. Touchez Activer pour la relancer.', att: 'Ouverture de la caméra…' };
 const RIEN = () => {};
-function Camera({ solo, fermer, grand, onActif, onGrand, api, onLancer, onRemplacer, onRetrait, tour, nb, points, seuil, prud, robot, suivant }) {
+function Camera({ sat, onVu, solo, fermer, grand, onActif, onGrand, api, onLancer, onRemplacer, onRetrait, tour, nb, points, seuil, prud, robot, suivant }) {
   const vid = useRef(null), svg = useRef(null), st = useRef({}), S = st.current;
   const [etat, setEtat] = useState('off'), [etape, setEtape0] = useState('jeu'), [dim, setDim] = useState([4, 3]), [pts, setPts0] = useState(() => (LS.get('calib2', null) || {}).pts || CALIB0),
     [face, setFace] = useState(() => LS.get('face', 'environment')), [msg, setMsg0] = useState(''), [info, setInfo] = useState(null), [vuTest, setVuTest] = useState(null), [corr, setCorr] = useState(false), [ton, setTon] = useState(''), [diag, setDiag] = useState(null), [montre, setMontre] = useState(false), [cible, setCible] = useState(null), [pause, setPause0] = useState(false), [dec, setDec] = useState(null);
@@ -1283,9 +1343,9 @@ const PLEIN = { x: 0, y: 0, s: 1 }, [Z, setZ0] = useState(PLEIN), [D, setD] = us
   const setMsg = (m, t = '') => { setMsg0(m); setTon(t); };
   const setEtape = e => { S.etape = e; setEtape0(e); setD(null); setCh(-1); if (e === 'cadre') setZ(PLEIN); }, setPts = p => { S.pts = p; setPts0(p); };
   if (!S.pts) { S.pts = pts; S.Z = Z; S.mod = mod; S.rot = (LS.get('calib2', null) || {}).rot || 0; S.main = !!(LS.get('calib2', null) || {}).main; S.etape = 'jeu'; }
-  const live = useRef({}); live.current = { onLancer, onRetrait, nb, seuil, robot, montre, suivant, prud };
+  const live = useRef({}); live.current = { onVu, onLancer, onRetrait, nb, seuil, robot, montre, suivant, prud };
   const aff = etape === 'jeu' || etape === 'test' ? dec || pts : pts, H = useMemo(() => homography(MARKS, aff.map(p => [p[0] * dim[0], p[1] * dim[1]])), [aff, dim]);
-  const calib = () => LS.get('calib2', null);
+  const calib = () => LS.get('calib2', null), [cams, setCams] = useState([]), [compare, setCompare] = useState(''), [noteCam, setNoteCam] = useState('');
 
   const zoomer = async v => { const c = S.cap, t = S.flux && S.flux.getVideoTracks()[0]; if (!c || !t) return; v = Math.max(c.min, Math.min(c.max, v)); try { await t.applyConstraints({ advanced: [{ zoom: v }] }); S.zv = OPTIQUE.z = Math.max(1, v); setZoom(v); S.P = null; S.vit = null; S.apres = Date.now() + 400; } catch (e) { S.cap = null; setZoom(null); } };
   const arreter = () => { clearInterval(S.t); S.t = 0; S.flux && S.flux.getTracks().forEach(t => t.stop()); S.flux = null; };
@@ -1294,17 +1354,23 @@ const PLEIN = { x: 0, y: 0, s: 1 }, [Z, setZ0] = useState(PLEIN), [D, setD] = us
     arreter(); setEtat('att');
     try {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw { name: 'NonDispo' };
-      const flux = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: f, width: { ideal: 1920 }, height: { ideal: 1440 } } });
+      const ouvrir = q => navigator.mediaDevices.getUserMedia({ audio: false, video: { ...objectif(q), width: { ideal: 1920 }, height: { ideal: 1440 } } });
+      let flux; try { flux = await ouvrir(f); } catch (e) {
+        // objectif disparu ou refusé par le téléphone : on revient à la caméra arrière habituelle
+        if (S.essai || f === 'environment' || f === 'user' || !['OverconstrainedError', 'NotFoundError', 'NotReadableError'].includes(e.name)) throw e;
+        flux = await ouvrir('environment'); setFace('environment'); LS.set('face', 'environment'); vers = vers || 'cadre'; setNoteCam('La caméra choisie n’est plus disponible : j’utilise la caméra arrière.');
+      }
       if (S.mort) { flux.getTracks().forEach(t => t.stop()); return; }
       S.flux = flux; flux.getVideoTracks()[0].onended = () => { if (!S.mort && S.flux === flux) { arreter(); setEtat('coupe'); } };
       const v = vid.current; v.srcObject = flux; await v.play();
       const tr = flux.getVideoTracks()[0], cap = tr.getCapabilities ? tr.getCapabilities().zoom : null; S.auto = false; S.zv = OPTIQUE.z = 1;
       if (cap && cap.max > cap.min) { S.cap = cap; const c = calib(), v0 = vers && vers !== 'main' ? Math.max(1, cap.min) : (c && c.zoom) || Math.max(1, cap.min); await zoomer(v0); } else { S.cap = null; setZoom(null); }
       if ((!vers || vers === 'main') && calib()) setZ(calib().Z || PLEIN); else setZ(PLEIN);
-      setDim([v.videoWidth, v.videoHeight]); setEtat('on'); LS.set('camOk', true);
-      S.n = 0; S.K = S.prec = S.vide = S.ref = null; S.base = []; S.P = null; setInfo(null);
+      setDim([v.videoWidth, v.videoHeight]); setEtat('on'); LS.set('camOk', true); listerCameras().then(l => { if (!S.mort) { S.cams = l; setCams(l); } });
+      S.n = 0; S.K = S.prec = S.vide = S.ref = null; S.base = []; S.P = null; S.info = null; setInfo(null);
       setEtape(vers || (calib() ? 'controle' : 'cadre')); setMsg('');
       S.t = setInterval(tick, 140);
+      return true;
     } catch (e) { arreter(); setEtat(e.name === 'NotAllowedError' ? 'refus' : e.name === 'NotReadableError' ? 'prise' : 'non'); }
   };
   useEffect(() => { const f = e => { const a = e.acceleration, g = e.rotationRate; if ((a && Math.hypot(a.x || 0, a.y || 0, a.z || 0) > .5) || (g && Math.hypot(g.alpha || 0, g.beta || 0, g.gamma || 0) > 6)) S.secousse = Date.now(); }; window.addEventListener('devicemotion', f); return () => window.removeEventListener('devicemotion', f); }, []);
@@ -1376,9 +1442,9 @@ const PLEIN = { x: 0, y: 0, s: 1 }, [Z, setZ0] = useState(PLEIN), [D, setD] = us
       if (r && r.q > .4) { if (!S.P) dit('Cible trouvée'); S.P = nr(r.pts); S.vit = av && now - avant < 400 ? [0, 1].map(k => S.P.reduce((a, p, i) => a + p[k] - av[i][k], 0) / 4) : null; S.Pm = r.mod; S.pq = r.q; setMod(r.mod); setPts(nr(S.rot ? tourner(r.pts, S.rot) : r.pts));
         // cible petite : on zoome avec l'objectif, sans la couper
         if (S.cap && !S.auto && (S.mv || 0) < .02) { const m = Math.max(...S.P.flat().map(a => Math.abs(a - .5))), k = Math.min(.40 / m, S.cap.max / S.zv); S.auto = true; if (k > 1.15) { setMsg('Zoom sur la cible…'); zoomer(S.zv * k); return; } }
-        const I = { ...etatVue(r.pts, w, h, K, r.q), stable: (S.mv || 0) < .02 }; setInfo(I);
+        const I = { ...etatVue(r.pts, w, h, K, r.q), stable: (S.mv || 0) < .02 }; S.info = I; setInfo(I);
         // tout est bon et l'image ne bouge plus : on passe seul à la vérification
-        if (I.entiere && I.taille >= .4 && I.deg >= 18 && I.deg <= 62 && I.lum >= 45 && I.lum < 225 && I.stable) { S.bon = S.bon || now; if (now - S.bon > 3000) { S.bon = 0; caleVue(); setMsg(''); setEtape('verif'); dit('La vue est correcte. Vérifiez les numéros'); } } else S.bon = 0; }
+        if (I.entiere && I.taille >= .4 && I.deg >= 18 && I.deg <= 62 && I.lum >= 45 && I.lum < 225 && I.stable && !S.essai) { S.bon = S.bon || now; if (now - S.bon > 3000) { S.bon = 0; caleVue(); setMsg(''); setEtape('verif'); dit('La vue est correcte. Vérifiez les numéros'); } } else S.bon = 0; }
       else { S.P = null; let l = 0; for (let i = 0; i < gm.length; i += 97) l += gm[i]; setInfo({ rien: true, lum: l * 97 / gm.length, stable: (S.mv || 0) < .02 }); }
       return;
     }
@@ -1442,7 +1508,11 @@ const PLEIN = { x: 0, y: 0, s: 1 }, [Z, setZ0] = useState(PLEIN), [D, setD] = us
     if (!d) { setMsg('Quelque chose a changé, mais je ne reconnais pas de fléchette. Touchez sa pointe sur l’image.', 'att'); return; }
     const z = zone(d.x, d.y);
     if (e === 'test') { setVuTest(z); dit('Je vois ' + spoken(z)); setMsg(''); return; }
-    setCorr(false); setCible(z); setMsg(''); L.onLancer(z, true);
+    setCorr(false); setCible(z); setMsg('');
+    if (L.onVu) { // plusieurs caméras : on transmet la mesure, avec le sens dans lequel elle est incertaine
+      const o = outOf(S.H, w, h)(d.x, d.y, 130), b = proj(roi.inv, ...o), m = Math.hypot(b[0] - d.x, b[1] - d.y) || 1;
+      L.onVu({ x: d.x, y: d.y, ux: (b[0] - d.x) / m, uy: (b[1] - d.y) / m, q: Math.max(.2, Math.min(1, d.part * Math.min(1, d.masse / 2))), r: S.mod.r });
+    } else L.onLancer(z, true);
   };
   const finTest = () => { if (solo) { dit('Caméra réglée'); arreter(); return fermer(true); } setVuTest(null); setEtape('jeu'); setMsg('Réglage terminé : lancez !', 'ok'); dit('Réglage terminé. À vous de jouer'); };
 
@@ -1453,7 +1523,7 @@ const PLEIN = { x: 0, y: 0, s: 1 }, [Z, setZ0] = useState(PLEIN), [D, setD] = us
     const p = loc(e);
     if (etape === 'main') { let b = 0, m = 9; pts.forEach((q, i) => { const d = Math.hypot(q[0]-p[0], q[1]-p[1]); if (d < m) { m = d; b = i; } }); if (m < .14 * V.s + .02) { drag.current = b; S.main = true; try { svg.current.setPointerCapture(e.pointerId); } catch (x) {} } else { drag.current = 9; S.pan = { p: [e.clientX, e.clientY], v: V }; } return; }
     if (etape === 'test' && vuTest && vuTest.faux) { const v = surCible(p), d = Math.round(Math.hypot(v.x - vuTest.x, v.y - vuTest.y)); setVuTest({ ...vuTest, vrai: v, ecart: d }); return; }
-    if (etape !== 'jeu') return;
+    if (etape !== 'jeu' || sat) return;
     const z = surCible(p); if (corr) { setCorr(false); onRemplacer(z); } else onLancer(z, true); setCible(z); setMsg('');
   };
   const cadrer = z => { const t = Math.max(.05, Math.min(1, z.s)); setD({ s: t, x: Math.max(0, Math.min(1 - t, z.x)), y: Math.max(0, Math.min(1 - t, z.y)) }); };
@@ -1471,7 +1541,20 @@ const PLEIN = { x: 0, y: 0, s: 1 }, [Z, setZ0] = useState(PLEIN), [D, setD] = us
   const valider = () => { if (S.main) setZ(cadreSerre(S.pts)); const f = photo(); garder(pts, Math.max(.05, S.rot % 2 ? S.pq || .4 : accord(f.K, f.px(pts), tem(S.mod)))); S.vide = null; S.roiPts = null; S.attend = false; setVuTest(null); setMsg('Laissez la cible vide et écartez-vous…'); setEtape('test'); };
   const recommencer = () => { S.P = null; S.main = false; S.auto = false; if (S.cap && S.zv > 1) zoomer(1); S.rot = 0; S.bon = 0; S.apres = 0; S.mv = null; setInfo(null); setVuTest(null); setMsg(''); setEtape('cadre'); };
   const pivoter = n => { S.rot += n; setPts(tourner(pts.map(p => [p[0] * dim[0], p[1] * dim[1]]), n).map(p => [p[0] / dim[0], p[1] / dim[1]])); };
-  const changer = () => { const f = face === 'user' ? 'environment' : 'user'; setFace(f); LS.set('face', f); demarrer(f, 'cadre'); };
+  const choisirCam = f => { setFace(f); LS.set('face', f); S.rot = 0; S.main = false; demarrer(f, 'cadre'); };
+  // essaie chaque objectif arrière et garde celui qui voit la cible le mieux, en entier et en grand
+  const comparer = async () => {
+    const T = (S.cams || []).filter(c => !c.avant), U = T.filter(c => c.nom.indexOf('combinée') < 0), L = U.length ? U : T; let best = null; S.essai = true; S.rot = 0; S.main = false;
+    for (let k = 0; k < L.length && !S.mort; k++) {
+      setCompare(`Essai de la caméra ${k + 1} sur ${L.length} : ${L[k].nom}…`);
+      if (!await demarrer(L[k].id, 'cadre')) continue;
+      S.auto = true; S.bon = 0; const t0 = Date.now(); let n = -1;
+      while (Date.now() - t0 < 4000 && !S.mort) { await new Promise(r => setTimeout(r, 200)); const I = S.info; if (I && !I.rien) { n = Math.max(n, (I.entiere ? 1 : 0) + I.q * .6 + Math.min(.95, I.taille) * .8); if (Date.now() - t0 > 2200) break; } }
+      if (n > 0 && (!best || n > best.n)) best = { n, c: L[k] };
+    }
+    S.essai = false; if (S.mort) return; setCompare('');
+    if (best) { choisirCam(best.c.id); setNoteCam(`Caméra retenue : ${best.c.nom}.`); } else { choisirCam('environment'); setNoteCam('Aucune caméra n’a trouvé la cible : revoyez le placement ou la lumière.'); }
+  };
 
   useEffect(() => { onActif(etat === 'on' && etape === 'jeu'); return () => onActif(false); }, [etat, etape]);
   // contour d'une zone (secteur + anneau) dessiné en perspective sur l'image
@@ -1531,7 +1614,8 @@ const PLEIN = { x: 0, y: 0, s: 1 }, [Z, setZ0] = useState(PLEIN), [D, setD] = us
       {etape === 'controle' && <p className="msg">Je vérifie que la vue n’a pas changé…</p>}
       {etape === 'cadre' && <><p className="msg" role="status">{!I ? 'Je cherche la cible… Déplacez l’appareil : les traits suivront.' : tout ? 'La vue est correcte, ne bougez plus l’appareil…' : pret ? 'Cible trouvée. Corrigez si possible les points signalés.' : msg || 'La vue n’est pas encore bonne.'}</p>
         <ul className="verifs">{regles.map(([ok, t], i) => <li key={i} className={ok ? 'ok' : 'ko'}><b>{ok ? 'OK' : 'À voir'}</b>{t}</li>)}</ul>
-        {zoom != null && <label className="zo">Zoom de l’appareil<input id="zoom" type="range" min={S.cap ? S.cap.min : 1} max={S.cap ? Math.min(8, S.cap.max) : 1} step=".1" value={zoom} onChange={e => { S.auto = true; zoomer(+e.target.value); }} /></label>}<div className="camb"><button className="pr" disabled={!pret} onClick={() => { setMsg(''); caleVue(); setEtape('verif'); }}>Continuer</button><button onClick={() => { S.pq = 0; S.rot = 0; setMsg(''); setEtape('main'); }}>Placer à la main</button><button onClick={changer}>Autre caméra</button><button onClick={() => { arreter(); setEtat('off'); setEtape('intro'); }}>Revoir le placement</button></div></>}
+        <div className="cams"><ChoixCamera id="cam" liste={cams} valeur={face} onChoix={f => { setNoteCam(''); choisirCam(f); }} />{cams.filter(c => !c.avant).length > 1 && <button disabled={!!compare} onClick={comparer}>Trouver la meilleure</button>}</div>{(compare || noteCam) && <p className="nc" role="status">{compare || noteCam}</p>}
+        {zoom != null && <label className="zo">Zoom de l’appareil<input id="zoom" type="range" min={S.cap ? S.cap.min : 1} max={S.cap ? Math.min(8, S.cap.max) : 1} step=".1" value={zoom} onChange={e => { S.auto = true; zoomer(+e.target.value); }} /></label>}<div className="camb"><button className="pr" disabled={!pret || !!compare} onClick={() => { setMsg(''); caleVue(); setEtape('verif'); }}>Continuer</button><button onClick={() => { S.pq = 0; S.rot = 0; setMsg(''); setEtape('main'); }}>Placer à la main</button><button onClick={() => { arreter(); setEtat('off'); setEtape('intro'); }}>Revoir le placement</button></div></>}
       {etape === 'verif' && <><p className="msg">Les numéros dessinés sont-ils sur les bons secteurs, le 20 rose sur le vrai 20, et les traits sur les fils de la cible ?</p>
         <div className="camb"><button className="pr" onClick={valider}>Oui, c’est bon</button><button onClick={() => pivoter(-1)}>Tourner à gauche</button><button onClick={() => pivoter(1)}>Tourner à droite</button><button onClick={() => { setMsg(''); setEtape('main'); }}>Ajuster les limites</button><button onClick={recommencer}>Recommencer</button></div></>}
       {etape === 'main' && <><p className="msg" role="status">{msg || 'Zoomez, puis glissez chaque repère sur le bord extérieur des doubles, au milieu de son numéro. Glissez ailleurs pour déplacer l’image.'}</p>
@@ -1543,11 +1627,92 @@ const PLEIN = { x: 0, y: 0, s: 1 }, [Z, setZ0] = useState(PLEIN), [D, setD] = us
         : !vuTest.faux ? <><p className="msg" role="status">Je vois <b className="grosvu">{vuTest.s ? label(vuTest) : 'à côté'}</b> Est-ce juste ?</p><div className="camb"><button className="pr" onClick={juste}>C’est juste</button><button onClick={faux}>C’est faux</button></div></>
         : <><p className="msg" role="status">{vuTest.ecart == null ? 'Touchez la vraie pointe de la fléchette sur l’image.' : vuTest.ecart < 15 ? `Écart de ${vuTest.ecart} mm : les repères sont un peu décalés. Ajustez-les à la main, ou rapprochez l’appareil.` : `Écart de ${vuTest.ecart} mm : la pointe a été confondue avec une autre partie ou une ombre. Placez l’appareil plus de biais et adoucissez les ombres.`}</p>
           <div className="camb">{vuTest.ecart != null && <button className="pr" onClick={() => { setVuTest(null); setEtape('main'); }}>Ajuster les repères</button>}<button onClick={() => { S.vide = null; setVuTest(null); setMsg('Retirez la fléchette, puis écartez-vous…', 'att'); S.attend = false; }}>Refaire un essai</button><button onClick={recommencer}>Refaire le cadrage</button></div></>)}
-      {etape === 'jeu' && <><p className={'msg ' + ton} role="status">{pause ? 'Détection en pause : rien n’est compté.' : corr ? 'Touchez la vraie pointe sur l’image.' : msg || (points.length ? 'Fléchette comptée. Suivante !' : 'Laissez la cible vide un instant…')}</p>
-        <div className="camb">{points.length > 0 && <button className={corr ? 'on' : ''} aria-pressed={corr} onClick={() => setCorr(!corr)}>Corriger la dernière</button>}<button className={pause ? 'on' : ''} aria-pressed={pause} onClick={() => setPause(!pause)}>{pause ? 'Reprendre' : 'Pause'}</button><button onClick={() => { S.neuf = true; }}>Cible vide</button>{!grand && <button onClick={onGrand}>Plein écran</button>}{!grand && <button onClick={recommencer}>Refaire le réglage</button>}{!grand && <button className={montre ? 'on' : ''} aria-pressed={montre} onClick={() => setMontre(!montre)}>Diagnostic</button>}</div>
+      {etape === 'jeu' && <><p className={'msg ' + ton} role="status">{pause ? 'Détection en pause : rien n’est compté.' : corr ? 'Touchez la vraie pointe sur l’image.' : msg || (sat && nb > 0 ? 'Fléchette vue et envoyée. Suivante !' : points.length ? 'Fléchette comptée. Suivante !' : 'Laissez la cible vide un instant…')}</p>
+        <div className="camb">{!sat && points.length > 0 && <button className={corr ? 'on' : ''} aria-pressed={corr} onClick={() => setCorr(!corr)}>Corriger la dernière</button>}<button className={pause ? 'on' : ''} aria-pressed={pause} onClick={() => setPause(!pause)}>{pause ? 'Reprendre' : 'Pause'}</button><button onClick={() => { S.neuf = true; }}>Cible vide</button>{!grand && !sat && <button onClick={onGrand}>Plein écran</button>}{!grand && <button onClick={recommencer}>Refaire le réglage</button>}{!grand && <button className={montre ? 'on' : ''} aria-pressed={montre} onClick={() => setMontre(!montre)}>Diagnostic</button>}</div>
         {montre && diag && <p className="diag">Décalage {(diag.dep || 0).toFixed(1)} px · mouvement {(diag.bouge * 100 || 0).toFixed(2)} % (repos {(diag.fond * 100 || 0).toFixed(2)}) · changement {(diag.c * 100 || 0).toFixed(2)} % · fléchettes {(diag.pres * 100 || 0).toFixed(2)} % · seuil {seuil} · repères {((calib() || {}).q || 0).toFixed(2)} · {dim.join('×')}</p>}</>}
     </div>}
   </div>;
+}
+
+/* ================= plusieurs téléphones =================
+   Liaison directe entre appareils (WebRTC). PeerJS sert seulement à les mettre en relation ;
+   aucune image ne circule, seulement la position des fléchettes et l'état de la partie. */
+const LIB = { peer: 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js', qr: 'https://unpkg.com/qrcode-generator@1.4.4/qrcode.js' };
+const charge = {}; const chargerLib = k => charge[k] = charge[k] || new Promise((ok, ko) => { const e = document.createElement('script'); e.src = LIB[k]; e.onload = ok; e.onerror = () => { charge[k] = null; ko(new Error('bibliothèque introuvable, vérifiez le réseau')); }; document.head.appendChild(e); });
+const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const codeNeuf = () => [...crypto.getRandomValues(new Uint8Array(10))].map(b => ALPHA[b % ALPHA.length]).join('');
+const propre = c => c.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10), joli = c => c.slice(0, 5) + '-' + c.slice(5), pairId = c => 'flechettes-' + c.toLowerCase();
+const fini = v => typeof v === 'number' && isFinite(v);
+const mesureOk = o => o && ['x', 'y', 'ux', 'uy', 'q'].every(k => fini(o[k])) && Math.hypot(o.x, o.y) < 260 && o.q > 0 && o.q <= 1 && Array.isArray(o.r) && o.r.length === 5 && o.r.every(fini);
+
+/* Appareil principal */
+function useEquipe() {
+  const [on, setOn0] = useState(() => LS.get('equipe', false)), [code] = useState(() => { let c = LS.get('equipeCode', ''); if (!c) { c = codeNeuf(); LS.set('equipeCode', c); } return c; }), [etat, setEtat] = useState(''), [L, setL] = useState([]);
+  const R = useRef({ con: new Map(), jeu: { attente: true }, recu: null }), r = R.current;
+  const maj = () => setL([...r.con.values()].map(c => ({ id: c.id, nom: c.nom, actif: c.actif, msg: c.msg })));
+  const envoyer = (m, seul) => { for (const c of seul ? [seul] : r.con.values()) try { c.c.open && c.c.send(m); } catch (e) {} };
+  const setOn = v => { setOn0(v); LS.set('equipe', v); };
+  useEffect(() => {
+    if (!on) return; let mort = false, peer, t, bat;
+    const lancer = async () => {
+      setEtat('Connexion…');
+      try { await chargerLib('peer'); } catch (e) { setEtat('Échec : ' + e.message + '.'); t = setTimeout(lancer, 10000); return; }
+      if (mort) return; peer = new Peer(pairId(code), window.FLECH_PEER || {});
+      peer.on('open', () => setEtat('Prêt'));
+      peer.on('connection', c => {
+        if (r.con.size >= 3 && !r.con.has(c.peer)) { c.on('open', () => { c.send({ k: 'plein' }); setTimeout(() => c.close(), 400); }); return; }
+        const x = { id: c.peer, c, nom: 'Téléphone', actif: false, msg: 'à régler', vu: Date.now() }; r.con.set(c.peer, x); maj();
+        c.on('open', () => envoyer({ k: 'jeu', ...r.jeu }, x));
+        c.on('data', m => { if (!m || typeof m !== 'object') return; x.vu = Date.now();
+          if (m.k === 'hi') { x.nom = String(m.nom || 'Téléphone').slice(0, 24); maj(); }
+          else if (m.k === 'etat') { const a = !!m.actif, g = String(m.msg || '').slice(0, 60); if (a !== x.actif || g !== x.msg) { x.actif = a; x.msg = g; maj(); } }
+          else if (r.recu && m.p === r.jeu.p && Number.isInteger(m.tour)) { if (m.k === 'd' && mesureOk(m.o)) r.recu.vu(x.id, m.o, m.tour); else if (m.k === 'r') r.recu.retire(x.id, m.tour); } });
+        const fin = () => { if (r.con.get(c.peer) === x) { r.con.delete(c.peer); maj(); } }; c.on('close', fin); c.on('error', fin);
+      });
+      peer.on('disconnected', () => { if (!mort) setTimeout(() => { try { !mort && !peer.destroyed && peer.reconnect(); } catch (e) {} }, 3000); });
+      peer.on('error', e => { if (mort) return; if (e.type === 'unavailable-id') { setEtat('Reconnexion…'); peer.destroy(); t = setTimeout(lancer, 6000); } else if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(e.type) && !peer.open) { setEtat('Service de mise en relation injoignable, nouvel essai…'); peer.destroy(); clearTimeout(t); t = setTimeout(lancer, 5000); } });
+    };
+    lancer();
+    bat = setInterval(() => { envoyer({ k: 'jeu', ...r.jeu }); for (const c of r.con.values()) if (Date.now() - c.vu > 12000) { try { c.c.close(); } catch (e) {} r.con.delete(c.id); maj(); } }, 3000);
+    return () => { mort = true; clearTimeout(t); clearInterval(bat); for (const c of r.con.values()) try { c.c.close(); } catch (e) {} r.con.clear(); setL([]); try { peer && peer.destroy(); } catch (e) {} setEtat(''); };
+  }, [on]);
+  return { on, setOn, code, etat, L, R: r, actives: () => [...r.con.values()].filter(c => c.actif).length, dire: j => { const a = JSON.stringify(j); if (a !== r.der) { r.der = a; r.jeu = j; envoyer({ k: 'jeu', ...j }); } }, ordre: n => envoyer({ k: 'cmd', n }), adresse: location.href.split('#')[0] + '#cam-' + code };
+}
+function Qr({ texte }) {
+  const [svg, setSvg] = useState(''); useEffect(() => { let v = true; chargerLib('qr').then(() => { if (!v) return; const q = qrcode(0, 'M'); q.addData(texte); q.make(); let p = ''; const n = q.getModuleCount(); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) p += `M${x} ${y}h1v1h-1z`; setSvg([p, n]); }).catch(RIEN); return () => { v = false; }; }, [texte]);
+  return svg ? <svg className="qr" viewBox={`-3 -3 ${svg[1] + 6} ${svg[1] + 6}`} role="img" aria-label="QR code à scanner avec l’autre téléphone"><rect x="-3" y="-3" width="100%" height="100%" fill="#fff" /><path d={svg[0]} fill="#000" /></svg> : null;
+}
+function PanneauEquipe({ eq, versCamera }) {
+  const [c, setC] = useState(''), [cop, setCop] = useState('');
+  return <div className="equipe"><p>Jusqu’à trois autres téléphones peuvent filmer la cible sous d’autres angles. Cet appareil garde le score ; les autres servent seulement de caméra.</p>
+    <div className="puces"><button className={eq.on ? 'on' : 'pr'} aria-pressed={eq.on} onClick={() => eq.setOn(!eq.on)}>{eq.on ? 'Arrêter la liaison' : 'Ajouter un téléphone'}</button></div>
+    {eq.on && <div className="cadre"><p role="status"><b>{eq.etat}</b></p><Qr texte={eq.adresse} /><p>Scannez ce code avec l’appareil photo de l’autre téléphone. Ou ouvrez-y l’application, puis saisissez <b className="cj">{joli(eq.code)}</b> ci-dessous, dans « Ce téléphone sert de caméra ».</p>
+      <button onClick={() => navigator.clipboard.writeText(eq.adresse).then(() => setCop('Lien copié.'), () => setCop('Copie refusée par le navigateur.'))}>Copier le lien</button> {cop}
+      <ul className="tels">{eq.L.length ? eq.L.map(x => <li key={x.id}><b>{x.nom}</b><span className={x.actif ? 'ok' : ''}>{x.actif ? 'Prêt' : x.msg}</span></li>) : <li>Aucun téléphone connecté.</li>}</ul></div>}
+    <form onSubmit={e => { e.preventDefault(); const k = propre(c); if (k.length === 10) versCamera(k); }}><label>Ce téléphone sert de caméra : code de l’appareil principal<span className="sec"><input id="ccode" value={c} onChange={e => setC(e.target.value)} placeholder="ABCDE-23456" autoCapitalize="characters" autoComplete="off" /><button disabled={propre(c).length !== 10}>Rejoindre</button></span></label></form></div>;
+}
+/* Téléphone qui sert de caméra */
+const nomAppareil = () => { const u = navigator.userAgent, m = /Android[^;]*; ([^;)]+)/.exec(u); return /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) || (/Mac/.test(u) && navigator.maxTouchPoints > 1) ? 'iPad' : m && m[1].trim().length > 1 ? m[1].replace(/ Build.*/, '').trim() : /Android/.test(u) ? 'Téléphone Android' : 'Ordinateur'; };
+function Satellite({ code, S, quitter }) {
+  const [etat, setEtat] = useState('Connexion…'), [j, setJ] = useState({ attente: true }), [nom, setNom] = useState(() => LS.get('camNom', '') || nomAppareil()), [actif, setActif] = useState(false), R = useRef({ api: { current: {} } }), r = R.current; r.j = j;
+  const dire = m => { try { r.c && r.c.open && r.c.send(m); } catch (e) {} };
+  useEffect(() => {
+    let mort = false, peer, t, bat;
+    const joindre = () => { if (mort || !peer || peer.destroyed) return; const c = peer.connect(pairId(code), { reliable: true }); r.c = c; r.vu = Date.now();
+      c.on('open', () => { setEtat('Relié'); dire({ k: 'hi', nom: r.nom }); dire({ k: 'etat', actif: r.actif, msg: r.actif ? 'Prêt' : 'à régler' }); });
+      c.on('data', m => { if (!m || typeof m !== 'object') return; r.vu = Date.now(); if (m.k === 'jeu') setJ(a => JSON.stringify(a) === JSON.stringify(m) ? a : m); else if (m.k === 'plein') { setEtat('Trois téléphones sont déjà reliés.'); r.plein = true; } else if (m.k === 'cmd') { const A = r.api.current; if (m.n === 'vide') A.vide && A.vide(); else if (m.n === 'pause') A.pause && A.pause(true); else if (m.n === 'reprise') A.pause && A.pause(false); } });
+      c.on('close', () => { if (r.c === c) { r.c = null; if (!r.plein) { setEtat('Liaison perdue, nouvel essai…'); setJ({ attente: true }); } } }); };
+    const lancer = async () => { try { await chargerLib('peer'); } catch (e) { setEtat('Échec : ' + e.message + '.'); t = setTimeout(lancer, 8000); return; } if (mort) return;
+      peer = new Peer('flechettes-t-' + codeNeuf().toLowerCase(), window.FLECH_PEER || {}); peer.on('open', joindre); peer.on('disconnected', () => setTimeout(() => { try { !mort && !peer.destroyed && peer.reconnect(); } catch (e) {} }, 3000));
+      peer.on('error', e => { if (e.type === 'peer-unavailable') { r.c = null; setEtat('Appareil principal introuvable : ouvrez-y Réglages > Plusieurs téléphones.'); } else if (!mort && ['network', 'server-error', 'socket-error', 'socket-closed'].includes(e.type) && !peer.open && !(r.c && r.c.open)) { setEtat('Service de mise en relation injoignable, nouvel essai…'); peer.destroy(); clearTimeout(t); t = setTimeout(lancer, 5000); } }); };
+    lancer();
+    bat = setInterval(() => { dire({ k: 'etat', actif: r.actif, msg: r.actif ? 'Prêt' : 'à régler' }); if (!r.plein && (!r.c || Date.now() - r.vu > 12000)) { try { r.c && r.c.close(); } catch (e) {} r.c = null; joindre(); } }, 4000);
+    let w; const f = () => navigator.wakeLock && !document.hidden && navigator.wakeLock.request('screen').then(l => w = l, RIEN); f(); document.addEventListener('visibilitychange', f);
+    return () => { mort = true; clearTimeout(t); clearInterval(bat); document.removeEventListener('visibilitychange', f); w && w.release(); try { peer && peer.destroy(); } catch (e) {} };
+  }, [code]);
+  r.nom = nom; r.actif = actif; useEffect(() => { dire({ k: 'etat', actif, msg: actif ? 'Prêt' : 'à régler' }); }, [actif]);
+  return <div className="sat"><header><div><b>Caméra de jeu</b><small role="status">{etat}{j.attente ? ' · en attente d’une partie' : ` · ${j.nomJ}, fléchette ${Math.min(3, j.nb + 1)}`}</small></div><label>Nom<input id="cnomtel" value={nom} maxLength="24" onChange={e => { setNom(e.target.value); LS.set('camNom', e.target.value); r.nom = e.target.value; dire({ k: 'hi', nom: e.target.value }); }} /></label><button onClick={quitter}>Quitter</button></header>
+    <div className="satc"><Camera api={r.api} onActif={setActif} onGrand={RIEN} grand={false} onLancer={RIEN} onRemplacer={RIEN} onVu={o => dire({ k: 'd', o, tour: r.j.tour, p: r.j.p })} onRetrait={() => dire({ k: 'r', tour: r.j.tour, p: r.j.p })} tour={j.tour || 0} nb={j.nb || 0} points={[]} seuil={S.sens} prud={S.prud} robot={!!j.attente || !!j.robot} suivant={j.suivant || ''} sat /></div></div>;
 }
 
 /* ================= écran de jeu ================= */
@@ -1571,7 +1736,7 @@ function Tableau({ g }) {
 }
 const Marque = ({ n }) => <svg viewBox="0 0 24 24" className="mq" role="img" aria-label={n + ' touches'}>{n > 0 && <path d="M5 19L19 5" />}{n > 1 && <path d="M5 5l14 14" />}{n > 2 && <circle cx="12" cy="12" r="10" />}</svg>;
 
-function Jeu({ partie, majPartie, S, setS, quitter, rejouer }) {
+function Jeu({ eq, partie, majPartie, S, setS, quitter, rejouer }) {
   const G = GAMES[partie.game], g = useMemo(() => replay(partie), [partie.ev, partie.id]);
   const xy = G.xy, [mode, setMode] = useState(() => { const m = LS.get('mode', 'cible'); return xy && m !== 'cam' ? 'cible' : m === 'total' && !G.total ? 'cible' : m; }), [err, setErr] = useState(''), [vu, setVu] = useState(false);
   const cur = useRef(partie); cur.current = partie;
@@ -1625,7 +1790,15 @@ function Jeu({ partie, majPartie, S, setS, quitter, rejouer }) {
   }, []);
   const [camOn, setCamOn] = useState(false), [pe, setPe0] = useState(() => LS.get('grand', true)), grand = pe && mode === 'cam' && camOn;
   const setPe = v => { setPe0(v); LS.set('grand', v); const d = document; try { if (v && d.documentElement.requestFullscreen) d.documentElement.requestFullscreen().catch(() => {}); else if (!v && d.fullscreenElement) d.exitFullscreen().catch(() => {}); } catch (e) {} };
-  const camApi = useRef({}), [aide, setAide] = useState(false), [regles, setRegles] = useState(false), camActive = () => mode === 'cam' && camApi.current.actif;
+  // équipe de caméras : celle de cet appareil et celles des téléphones reliés
+  const [avis, setAvis] = useState(''), fx = useRef({}); fx.current = { tour: tourKey, n: eq.actives() + (mode === 'cam' && camOn ? 1 : 0) };
+  const equipe = useRef(null); if (!equipe.current) equipe.current = new Equipe({ sources: () => fx.current.n, tour: () => replay(cur.current).hist.length,
+    compter: (o, L) => { const s = replay(cur.current); if (s.over || cur.current.players[s.cur].bot) return; const p = normer(o, { r: L[0].r }), d = { ...hit(p.x, p.y), x: p.x, y: p.y }; setAvis(o.doute ? `Caméras en désaccord : vérifiez ${label(d)}` : o.n > 1 ? `${label(d)} confirmé par ${o.n} caméras` : ''); lancer(d, true); },
+    suivant: () => { const s = replay(cur.current); if (!s.over && s.turn.length && !cur.current.players[s.cur].bot) pousser('N'); } });
+  const relie = eq.L.length > 0;
+  useEffect(() => { eq.R.recu = equipe.current; return () => { eq.R.recu = null; equipe.current.raz(); eq.dire({ attente: true }); }; }, []);
+  useEffect(() => { eq.dire(g.over ? { attente: true } : { p: partie.id, tour: tourKey, nb: g.turn.length, robot: !!partie.players[g.cur].bot, nomJ: g.P[g.cur].name, suivant: g.P.length > 1 ? g.P[g.cur].name : '' }); }, [tourKey, g.turn.length, g.over, eq.L.length]);
+  const camApi = useRef({}), [aide, setAide] = useState(false), [regles, setRegles] = useState(false), camActive = () => (mode === 'cam' && camApi.current.actif) || eq.actives() > 0;
   // Quand la caméra compte, un simple « 20 » entendu dans la conversation ne doit rien ajouter :
   // il faut dire « corrige triple 20 », « ajoute double 16 » ou « raté ».
   const ordres = acts => {
@@ -1645,8 +1818,8 @@ function Jeu({ partie, majPartie, S, setS, quitter, rejouer }) {
         else if (x === 'anglais' || x === 'francais') { const n = { ...S, voix: true, style: x === 'anglais' ? 'en' : 'fr' }; setS(n); Voix.S = n; x === 'anglais' ? Voix.ditEn([{ t: 'Game on!', r: .85, p: .85 }], true) : Voix.dit('Annonces en français', true); }
         else if (x === 'cam' || x === 'cible' || x === 'clavier') { if (x !== 'clavier' || !xy) choisir(x); }
         else if (x === 'grand' || x === 'petit') { setPe(x === 'grand'); if (x === 'grand' && mode !== 'cam') choisir('cam'); }
-        else if (x === 'pause') { C.pause && C.pause(true); Voix.dit('Détection en pause', true); } else if (x === 'reprise') { C.pause && C.pause(false); Voix.dit('Détection reprise', true); }
-        else if (x === 'vide') C.vide && C.vide(); else if (x === 'regler') C.regler && C.regler();
+        else if (x === 'pause') { eq.ordre('pause'); C.pause && C.pause(true); Voix.dit('Détection en pause', true); } else if (x === 'reprise') { eq.ordre('reprise'); C.pause && C.pause(false); Voix.dit('Détection reprise', true); }
+        else if (x === 'vide') { eq.ordre('vide'); C.vide && C.vide(); } else if (x === 'regler') C.regler && C.regler();
         else if (x === 'oui') C.oui && C.oui(); else if (x === 'non') C.non && C.non();
         else if (x === 'revanche') { if (s.over) rejouer(cur.current); else Voix.dit('La partie n’est pas finie', true); }
         else if (x === 'quitter') quitter(); else if (x === 'aide') setAide(true); else if (x === 'regles') setRegles(true);
@@ -1680,12 +1853,13 @@ function Jeu({ partie, majPartie, S, setS, quitter, rejouer }) {
     </header>
     <Tableau g={g} />
     <div className="saisie">
+      {relie && <p className="eqv" role="status">{eq.actives()} téléphone{eq.actives() > 1 ? 's' : ''} caméra sur {eq.L.length}{avis ? ' · ' + avis : ''} <button onClick={() => { eq.ordre('vide'); camApi.current.vide && camApi.current.vide(); setAvis('Cible vide demandée à toutes les caméras'); }}>Cible vide partout</button></p>}
       <nav>{onglets.map(([k, l]) => <button key={k} className={mode === k ? 'on' : ''} aria-pressed={mode === k} onClick={() => choisir(k)}>{l}</button>)}</nav>
       <div className={'zone' + (robot ? ' bloc' : '')}>
         {mode === 'cible' && <Cible onLancer={d => lancer(d)} points={dern} dernier vise={G.cat !== 'jeu' || !['x01','countup','knock'].includes(partie.game) ? G.aim(g, g.P[g.cur]) : null} />}
         {mode === 'clavier' && <Clavier onLancer={lancer} />}
         {mode === 'total' && <Total onTotal={total} erreur={err} />}
-        {mode === 'cam' && <Camera grand={grand} onActif={setCamOn} onGrand={() => setPe(true)} api={camApi} onLancer={lancer} onRemplacer={d => { annuler(true); lancer(d, true); }} onRetrait={() => pousser('N')} tour={tourKey} nb={g.turn.length} points={dern} seuil={S.sens} prud={S.prud} robot={!!robot} suivant={g.P.length > 1 ? g.P[g.cur].name : ''} />}
+        {mode === 'cam' && <Camera onVu={relie ? o => equipe.current.vu('ici', o, tourKey) : null} grand={grand} onActif={setCamOn} onGrand={() => setPe(true)} api={camApi} onLancer={lancer} onRemplacer={d => { annuler(true); lancer(d, true); }} onRetrait={() => relie ? equipe.current.retire('ici', tourKey) : pousser('N')} tour={tourKey} nb={g.turn.length} points={dern} seuil={S.sens} prud={S.prud} robot={!!robot} suivant={g.P.length > 1 ? g.P[g.cur].name : ''} />}
       </div>
       <p className="ligne" role="status">{micro.etat === 'refus' ? 'Micro refusé : autorisez-le dans les réglages du navigateur.' : micro.etat === 'non' ? 'La reconnaissance vocale n’existe pas dans ce navigateur (Chrome ou Safari conseillé).' : micro.etat === 'on' ? (micro.entendu ? `Entendu : ${micro.entendu}` : mode === 'cam' ? 'Dites « annule », « corrige triple 20 », « raté », « suivant », « score », « aide »…' : 'Dites « triple 20 », « raté », « annule », « suivant », « score », « aide »…') : g.last && !g.turn.length ? `${g.P[g.last.i].name} : ${g.last.text}` : err && mode !== 'total' ? err : ' '}</p>
       <div className="acts">{grand && <button onClick={() => setPe(false)}>Réduire</button>}<button onClick={annuler} disabled={!partie.ev}>Annuler</button><button onClick={() => lancer({ s: 0, m: 0 })} disabled={!!robot}>Raté</button><button onClick={() => pousser('N')} disabled={!!robot}>Suivant</button></div>
@@ -1865,16 +2039,18 @@ function Compte({ S, setS, ses, setSes, appel, sync, synchro }) {
 
 /* Réglage de la caméra hors partie */
 function ReglageCamera({ S }) {
-  const [c, setC] = useState(() => LS.get('calib2', null)), [solo, setSolo] = useState(''), [note, setNote] = useState(''), [face, setFace] = useState(() => LS.get('face', 'environment'));
+  const [c, setC] = useState(() => LS.get('calib2', null)), [solo, setSolo] = useState(''), [note, setNote] = useState(''), [face, setFace] = useState(() => LS.get('face', 'environment')), [cams, setCams] = useState([]);
+  useEffect(() => { listerCameras().then(l => setCams(l.filter(c => c.label))); }, [solo]);
+  const detecter = async () => { try { const f = await navigator.mediaDevices.getUserMedia({ video: true }); const l = await listerCameras(); f.getTracks().forEach(t => t.stop()); setCams(l); setNote(l.length > 1 ? `${l.length} caméras trouvées : choisissez-en une dans la liste, ou laissez l’assistant les comparer.` : 'Le navigateur ne propose qu’une caméra sur cet appareil.'); } catch (e) { setNote(ERRCAM[e.name === 'NotAllowedError' ? 'refus' : e.name === 'NotReadableError' ? 'prise' : 'non']); } };
   const fin = ok => { setSolo(''); setC(LS.get('calib2', null)); setFace(LS.get('face', 'environment')); setNote(ok ? 'Caméra réglée. Elle démarrera toute seule dans l’onglet Caméra de vos parties.' : ''); };
   return <div className="rcam"><p className="moi">{c ? <><b>Caméra réglée</b> {c.date ? 'le ' + dateFr(c.date) : ''} · cible {c.mod && c.mod.gen ? 'électronique ou à anneaux mesurés' : 'classique'}</> : <b>Caméra pas encore réglée</b>}</p>
     <div className="puces"><button className="pr" onClick={() => { setNote(''); setSolo('intro'); }}>{c ? 'Refaire le réglage' : 'Régler la caméra'}</button>{c && <button onClick={() => { setNote(''); setSolo('main'); }}>Ajuster les limites</button>}{c && <button onClick={() => { try { localStorage.removeItem('flech.calib2'); } catch (e) {} setC(null); setNote('Réglage effacé.'); }}>Effacer le réglage</button>}</div>
-    <fieldset><legend>Caméra utilisée</legend><div className="seg">{[['environment', 'Arrière'], ['user', 'Avant']].map(([k, l]) => <button key={k} className={face === k ? 'on' : ''} aria-pressed={face === k} onClick={() => { if (k !== face) { LS.set('face', k); setFace(k); setNote(c ? 'Caméra changée : refaites le réglage.' : ''); } }}>{l}</button>)}</div></fieldset>
+    <div className="cams"><ChoixCamera id="camr" liste={cams} valeur={face} onChoix={k => { LS.set('face', k); setFace(k); setNote(c ? 'Caméra changée : refaites le réglage.' : ''); }} />{cams.length < 2 && <button onClick={detecter}>Détecter les caméras</button>}</div>
     <p role="status">{note}</p>
     {solo && <Camera solo={solo} fermer={fin} api={{ current: {} }} onActif={RIEN} onGrand={RIEN} onLancer={RIEN} onRemplacer={RIEN} onRetrait={RIEN} tour={0} nb={0} points={[]} seuil={S.sens} prud={S.prud} robot={false} suivant="" />}</div>;
 }
 
-function Reglages({ compte, S, setS, parties, importer }) {
+function Reglages({ equipe, compte, S, setS, parties, importer }) {
   const [voix, setVoix] = useState(Voix.liste()), [voixE, setVoixE] = useState(Voix.listeEn()), [note, setNote] = useState('');
   useEffect(() => { const t = setTimeout(() => { setVoix(Voix.liste()); setVoixE(Voix.listeEn()); }, 600); return () => clearTimeout(t); }, []);
   const u = (k, v) => setS({ ...S, [k]: v });
@@ -1885,6 +2061,7 @@ function Reglages({ compte, S, setS, parties, importer }) {
   return <main className="reg"><h1>Réglages</h1>
     {compte}
     <section><h2>Caméra</h2><ReglageCamera S={S} /><fieldset><legend>Confirmation avant de compter une fléchette</legend><div className="seg">{[[0, 'Rapide'], [1, 'Normale'], [2, 'Prudente']].map(([k, l]) => <button key={k} className={(S.prud ?? 1) === k ? 'on' : ''} aria-pressed={(S.prud ?? 1) === k} onClick={() => u('prud', k)}>{l}</button>)}</div></fieldset><label>Sensibilité de la détection<input id="thr" type="range" min="14" max="50" step="2" value={64 - S.sens} onChange={e => u('sens', 64 - e.target.value)} /></label><p>Augmentez si des fléchettes ne sont pas vues ; baissez si des ombres comptent comme des fléchettes.</p></section>
+    <section><h2>Plusieurs téléphones</h2>{equipe}</section>
     <section><h2>Annonces</h2><fieldset><legend>Annonceur</legend><div className="seg">{[['fr', 'Français'], ['en', 'Anglais, style championnat']].map(([k, l]) => <button key={k} className={S.style === k ? 'on' : ''} aria-pressed={S.style === k} onClick={() => u('style', k)}>{l}</button>)}</div></fieldset>
       <fieldset><legend>Type de voix</legend><div className="seg">{[['h', 'Masculine'], ['f', 'Féminine']].map(([k, l]) => <button key={k} className={S.genre === k ? 'on' : ''} aria-pressed={S.genre === k} onClick={() => setS({ ...S, genre: k, voixNom: '', voixEn: '' })}>{l}</button>)}</div>
         {!(S.style === 'en' ? S.voixEn : S.voixNom) && (S.style === 'en' ? voixE : voix).length > 0 && !(S.style === 'en' ? voixE : voix).some(v => sexeVoix(v) === S.genre) && <p className="nt">Je ne trouve pas de voix {S.genre === 'h' ? 'masculine' : 'féminine'} sur cet appareil : la voix disponible sera rendue plus {S.genre === 'h' ? 'grave' : 'aiguë'}. Pour une vraie voix, ajoutez-en une dans la synthèse vocale du téléphone.</p>}</fieldset>{Case('voix', 'Annoncer les scores à voix haute')}{Case('suivant', 'Appeler le joueur suivant par son nom')}{Case('conseil', 'Dire la finition possible')}{Case('chaque', 'Annoncer chaque fléchette')}
@@ -1937,11 +2114,14 @@ function App() {
   const rejouer = c => lancer({ game: c.game, o: c.o, players: c.players.length > 1 ? [...c.players.slice(1), c.players[0]] : c.players, x: GAMES[c.game].setup ? GAMES[c.game].setup(c.o, c.players.length) : c.x.hc && c.players.length > 1 ? { hc: [...c.x.hc.slice(1), c.x.hc[0]] } : c.x });
   const supprimer = id => { setP(L => L.filter(p => p.id !== id)); LS.set('sup', [...LS.get('sup', []), id]); plusTard(); };
   const importer = j => { const l = Array.isArray(j.parties) ? j.parties.filter(p => p && p.id && GAMES[p.game] && Array.isArray(p.players) && typeof p.ev === 'string') : null; if (!l) throw 0; let n = 0; setP(L => { const ids = new Set(L.map(p => p.id)); const a = l.filter(p => !ids.has(p.id)); n = a.length; return [...L, ...a.map(p => ({ ...p, sy: 0 }))]; }); plusTard(); return n; };
+  const eq = useEquipe(), lien = () => { const m = /^#cam-([A-Za-z0-9]{10})$/.exec(location.hash); return m ? propre(m[1]) : ''; }, [satc, setSatc] = useState(lien);
+  useEffect(() => { const f = () => { const k = lien(); if (k) setSatc(k); }; window.addEventListener('hashchange', f); return () => window.removeEventListener('hashchange', f); }, []);
+  if (satc) { Voix.S = { ...S, voix: false }; return <Satellite code={satc} S={S} quitter={() => { history.replaceState(null, '', location.pathname); setSatc(''); }} />; }
   const c = jeu && parties.find(p => p.id === jeu);
-  if (c) return <Jeu key={c.id} partie={c} majPartie={maj} S={S} setS={setS} quitter={() => { setJeu(null); synchro(); }} rejouer={rejouer} />;
+  if (c) return <Jeu key={c.id} eq={eq} partie={c} majPartie={maj} S={S} setS={setS} quitter={() => { setJeu(null); synchro(); }} rejouer={rejouer} />;
   return <><nav className="menu">{[['jouer','Jouer'],['parties','Parties'],['joueurs','Joueurs'],['reglages','Réglages']].map(([k, l]) => <button key={k} className={vue === k ? 'on' : ''} aria-current={vue === k ? 'page' : undefined} onClick={() => setVue(k)}>{l}</button>)}</nav>
     {plein && <p className="alerte" role="alert">La mémoire de l’appareil est pleine ou bloquée : les dernières parties ne sont pas gardées. Faites une sauvegarde dans Réglages.</p>}
-    {vue === 'parties' ? <Historique parties={parties} reprendre={p => setJeu(p.id)} supprimer={ses && ses.user.role !== 'admin' ? null : supprimer} /> : vue === 'joueurs' ? <Stats parties={parties} /> : vue === 'reglages' ? <Reglages compte={<Compte S={S} setS={setS} ses={ses} setSes={setSes} appel={appel} sync={sync} synchro={synchro} />} S={S} setS={setS} parties={parties} importer={importer} /> : <Accueil moi={ses && ses.user.nom} parties={parties} lancerPartie={lancer} reprendre={p => setJeu(p.id)} />}</>;
+    {vue === 'parties' ? <Historique parties={parties} reprendre={p => setJeu(p.id)} supprimer={ses && ses.user.role !== 'admin' ? null : supprimer} /> : vue === 'joueurs' ? <Stats parties={parties} /> : vue === 'reglages' ? <Reglages equipe={<PanneauEquipe eq={eq} versCamera={setSatc} />} compte={<Compte S={S} setS={setS} ses={ses} setSes={setSes} appel={appel} sync={sync} synchro={synchro} />} S={S} setS={setS} parties={parties} importer={importer} /> : <Accueil moi={ses && ses.user.nom} parties={parties} lancerPartie={lancer} reprendre={p => setJeu(p.id)} />}</>;
 }
 ReactDOM.createRoot(document.getElementById('app')).render(<App />);
 </script>

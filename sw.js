@@ -1,11 +1,13 @@
 /* Service worker : réseau d'abord pour l'application (jamais de vieille version quand on est en ligne),
    cache d'abord pour les bibliothèques et polices, qui portent un numéro de version. */
-const CACHE = 'flechettes-v8';
+const CACHE = 'flechettes-v10';
 const LOCAL = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 const LIBS = [
   'https://unpkg.com/react@18.3.1/umd/react.production.min.js',
   'https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js',
-  'https://unpkg.com/@babel/standalone@7.26.4/babel.min.js'
+  'https://unpkg.com/@babel/standalone@7.26.4/babel.min.js',
+  'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js',
+  'https://unpkg.com/qrcode-generator@1.4.4/qrcode.js'
 ];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll([...LOCAL, ...LIBS])).then(() => self.skipWaiting()));
